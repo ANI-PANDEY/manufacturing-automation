@@ -15,9 +15,11 @@ import {
   CheckCircle2,
   ShieldAlert,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 const LoginPage = () => {
+  const navigate = useNavigate();
   const { login, register, resetPassword } = useAuth();
 
   // Mode switcher: 'login' | 'register' | 'forgot'
@@ -62,6 +64,8 @@ const LoginPage = () => {
       setLoading(false);
       if (!result.success) {
         setErrorMsg(result.message || 'Invalid credentials. Please try again.');
+      } else {
+        navigate(result.redirectTo || '/dashboard', { replace: true });
       }
     } catch (err) {
       setLoading(false);
@@ -101,6 +105,7 @@ const LoginPage = () => {
         setErrorMsg(result.message || 'Registration failed. Username or email might already exist.');
       } else {
         setSuccessMsg('Account created successfully! Signing you in...');
+        navigate('/dashboard', { replace: true });
       }
     } catch (err) {
       setLoading(false);

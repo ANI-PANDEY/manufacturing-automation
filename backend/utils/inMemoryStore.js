@@ -221,31 +221,184 @@ class InMemoryStore {
     this.transactions = [];
     this.historicalBills = [];
 
-    // Initialize in-memory users array
+    // Initialize in-memory users array with pbkdf2 compatible hashes
     const crypto = require('crypto');
+    const pbkdf2 = (pwd, s) => crypto.pbkdf2Sync(pwd, s, 1000, 64, 'sha512').toString('hex');
     const adminSalt = 'admin_default_salt_2026';
-    const adminHash = crypto.createHmac('sha256', adminSalt).update('admin123').digest('hex');
-    const adminSecurityHash = crypto.createHmac('sha256', adminSalt).update('1234').digest('hex');
+    const superSalt = 'super_admin_salt_2026';
+
+    const defaultTenantId = 'ten_default_001';
+
+    this.plans = [
+      {
+        _id: 'plan_starter',
+        name: 'Starter',
+        price: 1999,
+        billing_cycle: 'monthly',
+        max_users: 5,
+        features: ['Inventory & Raw Materials', 'Dispatch Invoices', 'Party Ledger (Bahi-Khata)', 'Up to 5 Staff Users'],
+        is_active: true,
+      },
+      {
+        _id: 'plan_growth',
+        name: 'Growth',
+        price: 4999,
+        billing_cycle: 'monthly',
+        max_users: 20,
+        features: ['Everything in Starter', 'Historical Bill Migration', 'PDF & Excel Exports', 'WhatsApp Billing Alerts', 'Up to 20 Users'],
+        is_active: true,
+      },
+      {
+        _id: 'plan_enterprise',
+        name: 'Enterprise',
+        price: 9999,
+        billing_cycle: 'monthly',
+        max_users: 100,
+        features: ['Unlimited Parties & Invoices', 'Multi-Branch Support', 'Priority Dedicated Support', 'Custom ERP Integrations'],
+        is_active: true,
+      },
+    ];
+
+    const now = new Date();
+    const plusDays = (d) => new Date(now.getTime() + d * 86400000);
+    const minusDays = (d) => new Date(now.getTime() - d * 86400000);
+
+    this.tenants = [
+      {
+        _id: defaultTenantId,
+        company_name: 'StackPulse Enterprise',
+        owner_name: 'StackPulse Administrator',
+        email: 'admin@stackpulse.com',
+        phone: '+91 98201 12345',
+        gst_number: '27AAACS1234A1Z5',
+        city_state: 'Mumbai, Maharashtra',
+        status: 'active',
+        created_at: minusDays(45),
+      },
+      {
+        _id: 'ten_bharat_002',
+        company_name: 'Bharat Forge & Castings',
+        owner_name: 'Rajesh Sharma',
+        email: 'rajesh@bharatforge.in',
+        phone: '+91 98112 34567',
+        gst_number: '07AAACB5678B1Z2',
+        city_state: 'Faridabad, Haryana',
+        status: 'expiring_soon',
+        created_at: minusDays(26),
+      },
+      {
+        _id: 'ten_kaveri_003',
+        company_name: 'Kaveri Polymers Pvt Ltd',
+        owner_name: 'Suresh Patel',
+        email: 'suresh@kaveripolymers.com',
+        phone: '+91 98795 43210',
+        gst_number: '24AAACK9988C1Z9',
+        city_state: 'Ahmedabad, Gujarat',
+        status: 'trial',
+        created_at: minusDays(5),
+      },
+    ];
+
+    this.subscriptions = [
+      {
+        _id: 'sub_001',
+        tenant_id: defaultTenantId,
+        plan_id: 'plan_enterprise',
+        amount_paid: 9999,
+        start_date: minusDays(15),
+        renewal_date: plusDays(45),
+        grace_period_days: 3,
+        payment_status: 'paid',
+        payment_mode: 'Bank Transfer',
+        transaction_ref: 'NEFT-8849201',
+        notes: 'Annual enterprise client',
+      },
+      {
+        _id: 'sub_002',
+        tenant_id: 'ten_bharat_002',
+        plan_id: 'plan_growth',
+        amount_paid: 4999,
+        start_date: minusDays(26),
+        renewal_date: plusDays(4),
+        grace_period_days: 3,
+        payment_status: 'paid',
+        payment_mode: 'UPI',
+        transaction_ref: 'UPI-4429103',
+        notes: 'Due in 4 days',
+      },
+      {
+        _id: 'sub_003',
+        tenant_id: 'ten_kaveri_003',
+        plan_id: 'plan_starter',
+        amount_paid: 0,
+        start_date: minusDays(5),
+        renewal_date: plusDays(9),
+        grace_period_days: 3,
+        payment_status: 'pending',
+        payment_mode: 'Other',
+        transaction_ref: 'TRIAL-14D',
+        notes: '14-day onboarding trial',
+      },
+    ];
+
+    this.adminAuditLogs = [
+      {
+        _id: 'log_001',
+        admin_id: 'usr_super_admin',
+        admin_email: 'superadmin@stackpulse.com',
+        tenant_id: defaultTenantId,
+        action: 'TENANT_CREATED',
+        details: { company_name: 'StackPulse Enterprise', plan: 'Enterprise' },
+        timestamp: minusDays(45),
+      },
+    ];
 
     this.users = [
+      {
+        _id: 'usr_super_admin',
+        name: 'Founder & Super Admin',
+        email: 'superadmin@stackpulse.com',
+        passwordHash: pbkdf2('superadmin123', superSalt),
+        salt: superSalt,
+        securityCodeHash: pbkdf2('1234', superSalt),
+        role: 'super_admin',
+        tenant_id: null,
+        companyName: 'StackPulse SaaS HQ',
+      },
       {
         _id: 'usr_admin_default',
         name: 'StackPulse Administrator',
         email: 'admin@stackpulse.com',
-        passwordHash: adminHash,
+        passwordHash: pbkdf2('admin123', adminSalt),
         salt: adminSalt,
-        securityCodeHash: adminSecurityHash,
-        role: 'ADMIN',
+        securityCodeHash: pbkdf2('1234', adminSalt),
+        role: 'tenant_admin',
+        tenant_id: defaultTenantId,
         companyName: 'StackPulse Enterprise',
       },
     ];
 
-    // Isolate initial demo records to default admin
-    this.parties.forEach((p) => (p.user = 'usr_admin_default'));
-    this.products.forEach((p) => (p.user = 'usr_admin_default'));
-    this.rawMaterials.forEach((rm) => (rm.user = 'usr_admin_default'));
-    this.orders.forEach((o) => (o.user = 'usr_admin_default'));
-    this.payments.forEach((pay) => (pay.user = 'usr_admin_default'));
+    // Isolate initial demo records to default admin & default tenant
+    this.parties.forEach((p) => {
+      p.user = 'usr_admin_default';
+      p.tenant_id = defaultTenantId;
+    });
+    this.products.forEach((p) => {
+      p.user = 'usr_admin_default';
+      p.tenant_id = defaultTenantId;
+    });
+    this.rawMaterials.forEach((rm) => {
+      rm.user = 'usr_admin_default';
+      rm.tenant_id = defaultTenantId;
+    });
+    this.orders.forEach((o) => {
+      o.user = 'usr_admin_default';
+      o.tenant_id = defaultTenantId;
+    });
+    this.payments.forEach((pay) => {
+      pay.user = 'usr_admin_default';
+      pay.tenant_id = defaultTenantId;
+    });
   }
 }
 

@@ -1,9 +1,19 @@
 const mongoose = require('mongoose');
 const { getUserFromToken } = require('../controllers/authController');
+const { checkTenantAccessStatus } = require('../services/renewalEngine');
+const { runWithTenant } = require('../utils/tenantContext');
+
+const normalizeRole = (role) => {
+  if (!role) return 'tenant_admin';
+  if (role === 'super_admin' || role === 'tenant_admin' || role === 'staff') return role;
+  if (role === 'ADMIN') return 'tenant_admin';
+  if (role === 'MANAGER' || role === 'OPERATOR') return 'staff';
+  return 'tenant_admin';
+};
 
 /**
- * Authentication Middleware
- * Validates JWT session token and scopes requests to the authenticated user.
+ * Authentication & Multi-Tenant Isolation Middleware
+ * Validates JWT/session token, enforces tenant_id isolation, and supports Super Admin impersonation.
  */
 const protect = async (req, res, next) => {
   try {
@@ -20,21 +30,31 @@ const protect = async (req, res, next) => {
       });
     }
 
-    // Support offline fallback token for admin
+    let decoded = null;
+
+    // Support offline fallback tokens
     if (token === 'offline_token_admin_2026') {
-      req.user = {
+      decoded = {
         id: 'usr_admin_default',
         email: 'admin@stackpulse.com',
-        role: 'ADMIN',
+        role: 'tenant_admin',
+        tenant_id: 'ten_default_001',
         name: 'StackPulse Administrator',
+        companyName: 'StackPulse Enterprise',
       };
-      req.userId = 'usr_admin_default';
-      req.isDemoAdmin = true;
-      req.userFilter = { $or: [{ user: req.userId }, { user: { $exists: false } }] };
-      return next();
+    } else if (token === 'offline_token_super_admin_2026') {
+      decoded = {
+        id: 'usr_super_admin',
+        email: 'superadmin@stackpulse.com',
+        role: 'super_admin',
+        tenant_id: null,
+        name: 'Founder & Super Admin',
+        companyName: 'StackPulse SaaS HQ',
+      };
+    } else {
+      decoded = getUserFromToken(token);
     }
 
-    const decoded = getUserFromToken(token);
     if (!decoded || !decoded.id) {
       return res.status(401).json({
         success: false,
@@ -42,16 +62,68 @@ const protect = async (req, res, next) => {
       });
     }
 
-    req.user = decoded;
+    // If authenticated via Supabase JWT, hydrate role & tenant_id from MongoDB User if present
+    if (decoded.isSupabaseJwt && decoded.email && mongoose.connection?.readyState === 1) {
+      const User = require('../models/User');
+      const dbUser = await User.findOne({ email: String(decoded.email).toLowerCase() }).lean();
+      if (dbUser) {
+        decoded.id = String(dbUser._id);
+        decoded.role = dbUser.role;
+        decoded.tenant_id = dbUser.tenant_id ? String(dbUser.tenant_id) : decoded.tenant_id;
+      }
+    }
+
+    const role = normalizeRole(decoded.role);
+    req.user = { ...decoded, role };
     req.userId = decoded.id;
 
+    // Check for Super Admin Safe Impersonation Header
+    const impersonateHeader = req.headers['x-impersonate-tenant'];
+    let activeTenantId = decoded.tenant_id || null;
+
+    if (role === 'super_admin' && impersonateHeader) {
+      activeTenantId = String(impersonateHeader).trim();
+      req.isImpersonating = true;
+    } else {
+      req.isImpersonating = false;
+    }
+
+    req.tenantId = activeTenantId;
+
+    // Enforce subscription lock for non-super-admin users (allow /api/auth/me so frontend can read status)
+    if (role !== 'super_admin' && activeTenantId && !req.originalUrl.startsWith('/api/auth')) {
+      const access = await checkTenantAccessStatus(activeTenantId);
+      if (!access.allowed) {
+        return res.status(403).json({
+          success: false,
+          code: 'SUBSCRIPTION_LOCKED',
+          status: access.status,
+          message:
+            access.status === 'suspended'
+              ? 'Your organization account has been suspended. Please contact support.'
+              : 'Your subscription has expired. Please renew your plan to continue.',
+          tenant: access.tenant,
+          subscription: access.subscription,
+        });
+      }
+    }
+
     const isDemoAdmin =
-      decoded.email === 'admin@stackpulse.com' ||
-      decoded.id === 'usr_admin_default';
+      !req.isImpersonating &&
+      (decoded.email === 'admin@stackpulse.com' ||
+      decoded.id === 'usr_admin_default');
     req.isDemoAdmin = isDemoAdmin;
 
-    if (isDemoAdmin) {
-      // Demo admin can see demo/seed data or data assigned to them
+    if (role === 'super_admin' && !activeTenantId) {
+      // Super admin without impersonation has global view
+      req.userFilter = {};
+    } else if (activeTenantId) {
+      const tenantObjId = mongoose.Types.ObjectId.isValid(activeTenantId)
+        ? new mongoose.Types.ObjectId(activeTenantId)
+        : activeTenantId;
+
+      req.userFilter = { tenant_id: tenantObjId };
+    } else if (isDemoAdmin) {
       req.userFilter = {
         $or: [
           { user: decoded.id },
@@ -61,7 +133,6 @@ const protect = async (req, res, next) => {
         ],
       };
     } else {
-      // Every other user strictly sees only their own data (starts completely empty/zero)
       req.userFilter = {
         user: mongoose.Types.ObjectId.isValid(decoded.id)
           ? new mongoose.Types.ObjectId(decoded.id)
@@ -69,7 +140,7 @@ const protect = async (req, res, next) => {
       };
     }
 
-    next();
+    return runWithTenant(activeTenantId, () => next());
   } catch (error) {
     console.error('[Auth Middleware Error]:', error);
     return res.status(401).json({
@@ -79,4 +150,18 @@ const protect = async (req, res, next) => {
   }
 };
 
-module.exports = { protect };
+/**
+ * Strict Super Admin Guard Middleware
+ * Protects all /api/super-admin/* endpoints.
+ */
+const verifySuperAdmin = (req, res, next) => {
+  if (!req.user || req.user.role !== 'super_admin') {
+    return res.status(403).json({
+      success: false,
+      message: 'Access denied. Super Admin privileges required.',
+    });
+  }
+  next();
+};
+
+module.exports = { protect, verifySuperAdmin, normalizeRole };

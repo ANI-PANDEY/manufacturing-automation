@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { authService } from '../services/api';
+import { supabase, isSupabaseConfigured } from '../lib/supabaseClient';
 
 const AuthContext = createContext();
 
@@ -13,8 +14,137 @@ export const AuthProvider = ({ children }) => {
     return !!localStorage.getItem('erp_token');
   });
   const [loading, setLoading] = useState(false);
+  const [impersonatedTenant, setImpersonatedTenant] = useState(() => {
+    const saved = localStorage.getItem('erp_impersonate_tenant');
+    return saved ? JSON.parse(saved) : null;
+  });
+
+  const getPostLoginRoute = (userData) => {
+    if (!userData) return '/login';
+    if (userData.role === 'super_admin') return '/super-admin';
+    if (
+      userData.subscriptionAllowed === false ||
+      userData.subscriptionStatus === 'suspended' ||
+      userData.subscriptionStatus === 'expired'
+    ) {
+      return '/subscription-expired';
+    }
+    return '/dashboard';
+  };
 
   useEffect(() => {
+    const handleLock = (e) => {
+      const detail = e.detail || {};
+      setUser((prev) => {
+        if (!prev) return prev;
+        const updated = {
+          ...prev,
+          subscriptionAllowed: false,
+          subscriptionStatus: detail.status || 'expired',
+          tenant: detail.tenant || prev.tenant,
+          subscription: detail.subscription || prev.subscription,
+        };
+        localStorage.setItem('erp_user_backup', JSON.stringify(updated));
+        return updated;
+      });
+    };
+    window.addEventListener('erp:subscription-locked', handleLock);
+    return () => window.removeEventListener('erp:subscription-locked', handleLock);
+  }, []);
+
+  const hydrateSupabaseUser = async (authUser) => {
+    if (!supabase || !authUser) return null;
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', authUser.id)
+      .maybeSingle();
+
+    const role = profile?.role || authUser.user_metadata?.role || 'tenant_admin';
+    const tenantId = profile?.tenant_id || null;
+    let tenant = null;
+    let subscription = null;
+    let subscriptionAllowed = true;
+    let subscriptionStatus = 'active';
+
+    if (role !== 'super_admin' && tenantId) {
+      const [tenRes, subRes] = await Promise.all([
+        supabase.from('tenants').select('*').eq('id', tenantId).maybeSingle(),
+        supabase
+          .from('subscriptions')
+          .select('*, plan_id:plans(*)')
+          .eq('tenant_id', tenantId)
+          .order('renewal_date', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
+      tenant = tenRes.data || null;
+      subscription = subRes.data || null;
+
+      if (tenant?.status === 'suspended') {
+        subscriptionAllowed = false;
+        subscriptionStatus = 'suspended';
+      } else if (subscription?.renewal_date) {
+        const graceMs = (Number(subscription.grace_period_days) || 3) * 86400000;
+        const graceDeadline = new Date(new Date(subscription.renewal_date).getTime() + graceMs);
+        if (new Date() > graceDeadline || tenant?.status === 'expired') {
+          subscriptionAllowed = false;
+          subscriptionStatus = 'expired';
+        } else {
+          subscriptionStatus = tenant?.status || 'active';
+        }
+      }
+    }
+
+    return {
+      id: authUser.id,
+      name: profile?.full_name || authUser.user_metadata?.full_name || authUser.email,
+      email: profile?.email || authUser.email,
+      role,
+      tenant_id: tenantId,
+      companyName: tenant?.company_name || authUser.user_metadata?.company_name || 'Manufacturing Enterprise',
+      tenant,
+      subscription,
+      subscriptionAllowed,
+      subscriptionStatus,
+    };
+  };
+
+  useEffect(() => {
+    if (isSupabaseConfigured && supabase) {
+      const initSupabaseSession = async () => {
+        const { data } = await supabase.auth.getSession();
+        if (data?.session?.user) {
+          const userData = await hydrateSupabaseUser(data.session.user);
+          if (userData) {
+            localStorage.setItem('erp_token', data.session.access_token);
+            localStorage.setItem('erp_user_backup', JSON.stringify(userData));
+            setToken(data.session.access_token);
+            setUser(userData);
+            setIsAuthenticated(true);
+          }
+        }
+      };
+      initSupabaseSession();
+
+      const { data: listener } = supabase.auth.onAuthStateChange(async (_event, session) => {
+        if (session?.user) {
+          const userData = await hydrateSupabaseUser(session.user);
+          if (userData) {
+            localStorage.setItem('erp_token', session.access_token);
+            localStorage.setItem('erp_user_backup', JSON.stringify(userData));
+            setToken(session.access_token);
+            setUser(userData);
+            setIsAuthenticated(true);
+          }
+        }
+      });
+
+      return () => {
+        listener?.subscription?.unsubscribe();
+      };
+    }
+
     const checkAuthStatus = async () => {
       const storedToken = localStorage.getItem('erp_token');
       if (storedToken) {
@@ -69,30 +199,77 @@ export const AuthProvider = ({ children }) => {
     }
 
     try {
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        });
+        if (error) {
+          setLoading(false);
+          return { success: false, message: error.message };
+        }
+        const userData = await hydrateSupabaseUser(data.user);
+        localStorage.setItem('erp_token', data.session.access_token);
+        localStorage.setItem('erp_user_backup', JSON.stringify(userData));
+        localStorage.removeItem('erp_impersonate_tenant_id');
+        localStorage.removeItem('erp_impersonate_tenant');
+        setImpersonatedTenant(null);
+        setToken(data.session.access_token);
+        setUser(userData);
+        setIsAuthenticated(true);
+        setLoading(false);
+        return { success: true, user: userData, redirectTo: getPostLoginRoute(userData) };
+      }
+
       const res = await authService.login({ email: cleanEmail, password });
       if (res.data?.success) {
         const { token: newToken, user: userData } = res.data;
         localStorage.setItem('erp_token', newToken);
         localStorage.setItem('erp_user_backup', JSON.stringify(userData));
+        // Clear any stale impersonation on fresh login
+        localStorage.removeItem('erp_impersonate_tenant_id');
+        localStorage.removeItem('erp_impersonate_tenant');
+        setImpersonatedTenant(null);
         setToken(newToken);
         setUser(userData);
         setIsAuthenticated(true);
         setLoading(false);
-        return { success: true };
+        return { success: true, user: userData, redirectTo: getPostLoginRoute(userData) };
       } else {
         setLoading(false);
         return { success: false, message: res.data?.message || 'Login failed' };
       }
     } catch (err) {
       console.warn('[Login]: Network/Server error, attempting offline admin check:', err.message);
-      // Fail-safe client offline check ONLY for stackpulse admin and ONLY on network connection failure (no HTTP response)
+      // Fail-safe client offline check ONLY for stackpulse admin / superadmin and ONLY on network connection failure
+      if (!err.response && cleanEmail === 'superadmin@stackpulse.com' && password === 'superadmin123') {
+        const fallbackSuper = {
+          id: 'usr_super_admin',
+          name: 'Founder & Super Admin',
+          email: 'superadmin@stackpulse.com',
+          role: 'super_admin',
+          tenant_id: null,
+          companyName: 'StackPulse SaaS HQ',
+        };
+        const fallbackToken = 'offline_token_super_admin_2026';
+        localStorage.setItem('erp_token', fallbackToken);
+        localStorage.setItem('erp_user_backup', JSON.stringify(fallbackSuper));
+        setToken(fallbackToken);
+        setUser(fallbackSuper);
+        setIsAuthenticated(true);
+        setLoading(false);
+        return { success: true, user: fallbackSuper, redirectTo: '/super-admin' };
+      }
       if (!err.response && cleanEmail === 'admin@stackpulse.com' && password === 'admin123') {
         const fallbackUser = {
           id: 'usr_admin_default',
           name: 'StackPulse Administrator',
           email: 'admin@stackpulse.com',
-          role: 'ADMIN',
+          role: 'tenant_admin',
+          tenant_id: 'ten_default_001',
           companyName: 'StackPulse Enterprise',
+          subscriptionAllowed: true,
+          subscriptionStatus: 'active',
         };
         const fallbackToken = 'offline_token_admin_2026';
         localStorage.setItem('erp_token', fallbackToken);
@@ -101,7 +278,7 @@ export const AuthProvider = ({ children }) => {
         setUser(fallbackUser);
         setIsAuthenticated(true);
         setLoading(false);
-        return { success: true };
+        return { success: true, user: fallbackUser, redirectTo: '/dashboard' };
       }
       setLoading(false);
       const errMsg = err.response?.data?.message || 'Unable to connect to server. Please try again.';
@@ -118,6 +295,38 @@ export const AuthProvider = ({ children }) => {
       companyName: userData.companyName || 'StackPulse Enterprise',
     };
     try {
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password,
+          options: {
+            data: {
+              full_name: payload.name,
+              company_name: payload.companyName,
+              phone: payload.phone || '',
+              role: 'tenant_admin',
+              plan_id: payload.plan_id || null,
+            },
+          },
+        });
+        if (error) {
+          setLoading(false);
+          return { success: false, message: error.message };
+        }
+        if (data.session?.user) {
+          const userData = await hydrateSupabaseUser(data.session.user);
+          localStorage.setItem('erp_token', data.session.access_token);
+          localStorage.setItem('erp_user_backup', JSON.stringify(userData));
+          setToken(data.session.access_token);
+          setUser(userData);
+          setIsAuthenticated(true);
+          setLoading(false);
+          return { success: true, user: userData, redirectTo: getPostLoginRoute(userData) };
+        }
+        setLoading(false);
+        return { success: true, message: 'Please check your email to confirm your account.' };
+      }
+
       const res = await authService.register(payload);
       if (res.data?.success) {
         const { token: newToken, user: newUserData } = res.data;
@@ -200,9 +409,28 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const logout = () => {
+  const startImpersonation = (tenant) => {
+    if (!tenant || !tenant._id) return;
+    localStorage.setItem('erp_impersonate_tenant_id', tenant._id);
+    localStorage.setItem('erp_impersonate_tenant', JSON.stringify(tenant));
+    setImpersonatedTenant(tenant);
+  };
+
+  const stopImpersonation = () => {
+    localStorage.removeItem('erp_impersonate_tenant_id');
+    localStorage.removeItem('erp_impersonate_tenant');
+    setImpersonatedTenant(null);
+  };
+
+  const logout = async () => {
+    if (isSupabaseConfigured && supabase) {
+      await supabase.auth.signOut().catch(() => {});
+    }
     localStorage.removeItem('erp_token');
     localStorage.removeItem('erp_user_backup');
+    localStorage.removeItem('erp_impersonate_tenant_id');
+    localStorage.removeItem('erp_impersonate_tenant');
+    setImpersonatedTenant(null);
     setUser(null);
     setToken(null);
     setIsAuthenticated(false);
@@ -215,6 +443,10 @@ export const AuthProvider = ({ children }) => {
         token,
         isAuthenticated,
         loading,
+        impersonatedTenant,
+        startImpersonation,
+        stopImpersonation,
+        getPostLoginRoute,
         login,
         register,
         resetPassword,

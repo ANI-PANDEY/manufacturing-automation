@@ -7,6 +7,12 @@ const productSchema = new mongoose.Schema(
       ref: 'User',
       index: true,
     },
+    tenant_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Tenant',
+      index: true,
+      default: null,
+    },
     productName: {
       type: String,
       required: [true, 'Product name is required'],

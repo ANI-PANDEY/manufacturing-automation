@@ -7,6 +7,12 @@ const rawMaterialSchema = new mongoose.Schema(
       ref: 'User',
       index: true,
     },
+    tenant_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Tenant',
+      index: true,
+      default: null,
+    },
     materialName: {
       type: String,
       required: [true, 'Raw material name is required'],

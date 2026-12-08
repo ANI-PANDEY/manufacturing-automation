@@ -236,6 +236,34 @@ const Navbar = ({
                 <span className="text-[11px] whitespace-nowrap">{t('createDispatch') || 'Invoice'}</span>
               </button>
 
+              {/* My Plan & Renewal Subtle Badge */}
+              {user?.subscription && (
+                <div
+                  className="hidden xl:inline-flex items-center space-x-1.5 h-9 px-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold shrink-0 whitespace-nowrap"
+                  title={`Plan: ${user.subscription?.plan_id?.name || 'Active'} | Next Renewal: ${
+                    user.subscription?.renewal_date
+                      ? new Date(user.subscription.renewal_date).toLocaleDateString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })
+                      : 'N/A'
+                  }`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  <span>{user.subscription?.plan_id?.name || 'Plan'}</span>
+                  {user.subscription?.renewal_date && (
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+                      • Renews{' '}
+                      {new Date(user.subscription.renewal_date).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                      })}
+                    </span>
+                  )}
+                </div>
+              )}
+
               {/* Direct Compact Reset Password / PIN Button */}
               <button
                 onClick={() => onOpenResetPasswordModal && onOpenResetPasswordModal()}

@@ -1,0 +1,54 @@
+const mongoose = require('mongoose');
+
+const tenantSchema = new mongoose.Schema(
+  {
+    company_name: {
+      type: String,
+      required: [true, 'Company name is required'],
+      trim: true,
+    },
+    owner_name: {
+      type: String,
+      required: [true, 'Owner name is required'],
+      trim: true,
+    },
+    email: {
+      type: String,
+      required: [true, 'Email is required'],
+      lowercase: true,
+      trim: true,
+    },
+    phone: {
+      type: String,
+      required: [true, 'Phone is required'],
+      trim: true,
+    },
+    gst_number: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    city_state: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    status: {
+      type: String,
+      enum: ['trial', 'active', 'expiring_soon', 'expired', 'suspended'],
+      default: 'trial',
+    },
+    created_at: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  {
+    timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
+  }
+);
+
+tenantSchema.index({ status: 1 });
+tenantSchema.index({ email: 1 });
+
+module.exports = mongoose.model('Tenant', tenantSchema);

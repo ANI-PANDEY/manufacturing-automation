@@ -21,16 +21,33 @@ const api = axios.create({
   },
 });
 
-// Interceptor to attach Authorization header
+// Interceptor to attach Authorization & Super Admin Impersonation headers
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('erp_token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    const impersonateId = localStorage.getItem('erp_impersonate_tenant_id');
+    if (impersonateId) {
+      config.headers['X-Impersonate-Tenant'] = impersonateId;
+    }
     return config;
   },
   (error) => Promise.reject(error)
+);
+
+// Interceptor to catch mid-session subscription lock
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response?.status === 403 && error.response?.data?.code === 'SUBSCRIPTION_LOCKED') {
+      window.dispatchEvent(
+        new CustomEvent('erp:subscription-locked', { detail: error.response.data })
+      );
+    }
+    return Promise.reject(error);
+  }
 );
 
 export const authService = {
@@ -109,6 +126,21 @@ export const historicalBillService = {
   update: (billId, data) => api.put(`/historical-bills/${billId}`, data),
   delete: (billId) => api.delete(`/historical-bills/${billId}`),
   getPrintData: (billId) => api.get(`/historical-bills/${billId}/print-data`),
+};
+
+export const superAdminService = {
+  getOverview: () => api.get('/super-admin/overview'),
+  getTenants: (params) => api.get('/super-admin/tenants', { params }),
+  createTenant: (data) => api.post('/super-admin/tenants', data),
+  updateTenantPlan: (id, data) => api.put(`/super-admin/tenants/${id}/plan`, data),
+  updateTenantStatus: (id, status) => api.patch(`/super-admin/tenants/${id}/status`, { status }),
+  impersonateTenant: (id) => api.post(`/super-admin/tenants/${id}/impersonate`),
+  getTenantLogs: (id) => api.get(`/super-admin/tenants/${id}/logs`),
+  getAllLogs: () => api.get('/super-admin/logs'),
+  getPlans: () => api.get('/super-admin/plans'),
+  createPlan: (data) => api.post('/super-admin/plans', data),
+  updatePlan: (id, data) => api.put(`/super-admin/plans/${id}`, data),
+  runRenewalCheck: () => api.post('/super-admin/run-renewal-check'),
 };
 
 export default api;

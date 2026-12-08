@@ -46,6 +46,12 @@ const orderSchema = new mongoose.Schema(
       ref: 'User',
       index: true,
     },
+    tenant_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Tenant',
+      index: true,
+      default: null,
+    },
     orderNumber: {
       type: String,
       required: true,

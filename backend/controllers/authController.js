@@ -44,7 +44,14 @@ if (!store.users) {
 // Generate simple secure session token
 const generateSessionToken = (user) => {
   const userId = user._id || user.id || 'usr_admin_default';
-  const payload = `${userId}:${user.email}:${user.role}:${Date.now()}`;
+  const normalizedRole =
+    user.role === 'ADMIN'
+      ? 'tenant_admin'
+      : user.role === 'MANAGER' || user.role === 'OPERATOR'
+        ? 'staff'
+        : user.role || 'tenant_admin';
+  const tenantId = user.tenant_id ? String(user.tenant_id) : null;
+  const payload = `${userId}:${user.email}:${normalizedRole}:${tenantId || 'none'}:${Date.now()}`;
   return (
     crypto.createHmac('sha256', process.env.JWT_SECRET || 'erp_secret_key_2026').update(payload).digest('hex') +
     '.' +
@@ -53,20 +60,38 @@ const generateSessionToken = (user) => {
         id: userId,
         email: user.email,
         name: user.name,
-        role: user.role,
+        role: normalizedRole,
+        tenant_id: tenantId,
         companyName: user.companyName || 'StackPulse Enterprise',
       })
     ).toString('base64')
   );
 };
 
-// Decode user payload from session token
+// Decode user payload from session token (supports 2-part Express token and 3-part Supabase JWT)
 const getUserFromToken = (token) => {
   try {
     if (!token || !token.includes('.')) return null;
     const parts = token.split('.');
-    const payloadJson = Buffer.from(parts[1], 'base64').toString('utf-8');
-    return JSON.parse(payloadJson);
+    // Base64URL safe decode
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const payloadJson = Buffer.from(b64, 'base64').toString('utf-8');
+    const parsed = JSON.parse(payloadJson);
+
+    // 3-part Supabase JWT
+    if (parts.length === 3 && parsed.sub && !parsed.id) {
+      return {
+        id: parsed.sub,
+        email: parsed.email || '',
+        name: parsed.user_metadata?.full_name || parsed.email || 'User',
+        role: parsed.user_metadata?.role || 'tenant_admin',
+        tenant_id: parsed.user_metadata?.tenant_id || null,
+        companyName: parsed.user_metadata?.company_name || 'Manufacturing Enterprise',
+        isSupabaseJwt: true,
+      };
+    }
+
+    return parsed;
   } catch (err) {
     return null;
   }
@@ -152,6 +177,14 @@ const ensureDefaultAdmin = async () => {
   }
 };
 
+const { checkTenantAccessStatus } = require('../services/renewalEngine');
+
+const formatAuthRole = (role) => {
+  if (role === 'ADMIN') return 'tenant_admin';
+  if (role === 'MANAGER' || role === 'OPERATOR') return 'staff';
+  return role || 'tenant_admin';
+};
+
 // Login Controller
 exports.login = async (req, res, next) => {
   try {
@@ -189,7 +222,7 @@ exports.login = async (req, res, next) => {
 
     // Direct check for default admin credentials if DB user was not loaded
     if (!user && cleanEmail === 'admin@stackpulse.com' && password === 'admin123') {
-      user = Array.isArray(store.users) ? store.users[0] : null;
+      user = Array.isArray(store.users) ? store.users.find((u) => u.email === 'admin@stackpulse.com') : null;
     }
 
     if (!user) {
@@ -207,7 +240,14 @@ exports.login = async (req, res, next) => {
       });
     }
 
-    const token = generateSessionToken(user);
+    const normalizedRole = formatAuthRole(user.role);
+    const tenantId = user.tenant_id ? String(user.tenant_id) : null;
+    const token = generateSessionToken({ ... (user.toObject ? user.toObject() : user), role: normalizedRole, tenant_id: tenantId });
+
+    let tenantAccess = { allowed: true, status: 'active', tenant: null, subscription: null };
+    if (normalizedRole !== 'super_admin' && tenantId) {
+      tenantAccess = await checkTenantAccessStatus(tenantId);
+    }
 
     return res.json({
       success: true,
@@ -217,8 +257,13 @@ exports.login = async (req, res, next) => {
         id: user._id,
         name: user.name,
         email: user.email,
-        role: user.role,
-        companyName: user.companyName,
+        role: normalizedRole,
+        tenant_id: tenantId,
+        companyName: tenantAccess.tenant?.company_name || user.companyName,
+        tenant: tenantAccess.tenant || null,
+        subscription: tenantAccess.subscription || null,
+        subscriptionAllowed: tenantAccess.allowed,
+        subscriptionStatus: tenantAccess.status,
       },
     });
   } catch (error) {
@@ -262,14 +307,109 @@ exports.register = async (req, res, next) => {
     const cleanSecretCode = (secretCode && String(secretCode).trim()) ? String(secretCode).trim().toLowerCase() : '1234';
     const securityCodeHash = hashPassword(cleanSecretCode, salt);
 
+    // Prevent self-registration as super_admin
+    const normalizedRole = role === 'staff' || role === 'MANAGER' || role === 'OPERATOR' ? 'staff' : 'tenant_admin';
+    const cleanCompany = (companyName && companyName.trim()) || 'Manufacturing Enterprise';
+
+    let newTenantId = null;
+    let tenantObj = null;
+    let subObj = null;
+
+    if (isDbConnected) {
+      const Tenant = require('../models/Tenant');
+      const Plan = require('../models/Plan');
+      const Subscription = require('../models/Subscription');
+      const AdminAuditLog = require('../models/AdminAuditLog');
+
+      tenantObj = await Tenant.create({
+        company_name: cleanCompany,
+        owner_name: name.trim(),
+        email: cleanEmail,
+        phone: req.body.phone || 'N/A',
+        status: 'trial',
+      });
+      newTenantId = tenantObj._id;
+
+      let starterPlan = (await Plan.findOne({ name: 'Starter' })) || (await Plan.findOne({}));
+      if (!starterPlan) {
+        starterPlan = await Plan.create({
+          name: 'Starter',
+          price: 1999,
+          billing_cycle: 'monthly',
+          max_users: 5,
+          features: ['Inventory & Raw Materials', 'Dispatch Invoices', 'Party Ledger (Bahi-Khata)'],
+          is_active: true,
+        });
+      }
+      if (starterPlan) {
+        const renewalDate = new Date();
+        renewalDate.setDate(renewalDate.getDate() + 14);
+        subObj = await Subscription.create({
+          tenant_id: tenantObj._id,
+          plan_id: starterPlan._id,
+          amount_paid: 0,
+          start_date: new Date(),
+          renewal_date: renewalDate,
+          grace_period_days: 3,
+          payment_status: 'pending',
+          payment_mode: 'Other',
+          notes: '14-day self-serve trial',
+        });
+        subObj = await Subscription.findById(subObj._id).populate('plan_id').lean();
+      }
+
+      await AdminAuditLog.create({
+        admin_email: cleanEmail,
+        tenant_id: tenantObj._id,
+        action: 'TENANT_CREATED',
+        details: {
+          company_name: cleanCompany,
+          owner_name: name.trim(),
+          email: cleanEmail,
+          source: 'self_registration',
+        },
+      });
+    } else {
+      newTenantId = `ten_${Date.now()}`;
+      const renewalDate = new Date(Date.now() + 14 * 86400000);
+      tenantObj = {
+        _id: newTenantId,
+        company_name: cleanCompany,
+        owner_name: name.trim(),
+        email: cleanEmail,
+        phone: req.body.phone || 'N/A',
+        status: 'trial',
+        created_at: new Date(),
+      };
+      if (Array.isArray(store.tenants)) store.tenants.push(tenantObj);
+      const starterPlan = (store.plans || [])[0] || null;
+      if (starterPlan && Array.isArray(store.subscriptions)) {
+        subObj = {
+          _id: `sub_${Date.now()}`,
+          tenant_id: newTenantId,
+          plan_id: starterPlan._id,
+          amount_paid: 0,
+          start_date: new Date(),
+          renewal_date: renewalDate,
+          grace_period_days: 3,
+          payment_status: 'pending',
+          payment_mode: 'Other',
+          notes: '14-day self-serve trial',
+        };
+        store.subscriptions.push(subObj);
+        subObj = { ...subObj, plan_id: starterPlan };
+      }
+    }
+
     const userPayload = {
       name: name.trim(),
       email: cleanEmail,
       passwordHash,
       salt,
       securityCodeHash,
-      role: role || 'ADMIN',
-      companyName: companyName || 'StackPulse Enterprise',
+      role: normalizedRole,
+      tenant_id: newTenantId,
+      companyName: cleanCompany,
     };
 
     let newUserObj = null;
@@ -299,8 +439,13 @@ exports.register = async (req, res, next) => {
         id: newUserObj._id,
         name: newUserObj.name,
         email: newUserObj.email,
-        role: newUserObj.role,
+        role: normalizedRole,
+        tenant_id: newTenantId ? String(newTenantId) : null,
         companyName: newUserObj.companyName,
+        tenant: tenantObj,
+        subscription: subObj,
+        subscriptionAllowed: true,
+        subscriptionStatus: 'trial',
       },
     });
   } catch (error) {
@@ -431,8 +576,18 @@ exports.getMe = async (req, res, next) => {
     if (!user) {
       return res.json({
         success: true,
-        user: decoded,
+        user: {
+          ...decoded,
+          role: formatAuthRole(decoded.role),
+        },
       });
+    }
+
+    const normalizedRole = formatAuthRole(user.role);
+    const tenantId = user.tenant_id ? String(user.tenant_id) : null;
+    let tenantAccess = { allowed: true, status: 'active', tenant: null, subscription: null };
+    if (normalizedRole !== 'super_admin' && tenantId) {
+      tenantAccess = await checkTenantAccessStatus(tenantId);
     }
 
     return res.json({
@@ -441,8 +596,13 @@ exports.getMe = async (req, res, next) => {
         id: user._id || decoded.id,
         name: user.name,
         email: user.email,
-        role: user.role,
-        companyName: user.companyName,
+        role: normalizedRole,
+        tenant_id: tenantId,
+        companyName: tenantAccess.tenant?.company_name || user.companyName,
+        tenant: tenantAccess.tenant || null,
+        subscription: tenantAccess.subscription || null,
+        subscriptionAllowed: tenantAccess.allowed,
+        subscriptionStatus: tenantAccess.status,
       },
     });
   } catch (error) {

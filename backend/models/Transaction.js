@@ -7,6 +7,12 @@ const transactionSchema = new mongoose.Schema(
       ref: 'User',
       index: true,
     },
+    tenant_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Tenant',
+      index: true,
+      default: null,
+    },
     partyId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Party',

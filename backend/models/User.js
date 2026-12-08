@@ -24,8 +24,14 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ['ADMIN', 'MANAGER', 'OPERATOR'],
-      default: 'ADMIN',
+      enum: ['super_admin', 'tenant_admin', 'staff', 'ADMIN', 'MANAGER', 'OPERATOR'],
+      default: 'tenant_admin',
+    },
+    tenant_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Tenant',
+      default: null,
+      index: true,
     },
     companyName: {
       type: String,

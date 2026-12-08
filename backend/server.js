@@ -1,7 +1,12 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
+const mongoose = require('mongoose');
 const connectDB = require('./config/db');
+const { tenantAutoStampPlugin } = require('./utils/tenantContext');
+
+// Register global multi-tenant auto-stamp plugin before models are loaded
+mongoose.plugin(tenantAutoStampPlugin);
 
 dotenv.config();
 
@@ -20,6 +25,8 @@ app.get('/', (req, res) => {
 // Connect Database & Ensure Initial Data
 const seedData = require('./seed.js');
 const { ensureDefaultAdmin } = require('./controllers/authController');
+const migrateToMultiTenant = require('./migrateToMultiTenant');
+const { startRenewalCron } = require('./services/renewalEngine');
 
 connectDB().then(async () => {
   try {
@@ -31,6 +38,10 @@ connectDB().then(async () => {
     }
     // Ensure default admin user is seeded once DB is ready
     await ensureDefaultAdmin();
+    // Run safe multi-tenant SaaS migration & seed plans + super_admin
+    await migrateToMultiTenant();
+    // Start daily automated renewal status engine
+    startRenewalCron();
   } catch (err) {
     console.warn('[Database Seed Warning]:', err.message);
   }
@@ -38,10 +49,11 @@ connectDB().then(async () => {
 
 
 // Middleware to enforce user authentication & multi-tenant data isolation
-const { protect } = require('./middleware/authMiddleware');
+const { protect, verifySuperAdmin } = require('./middleware/authMiddleware');
 
 // API Routes
 app.use('/api/auth', require('./routes/authRoutes'));
+app.use('/api/super-admin', protect, verifySuperAdmin, require('./routes/superAdminRoutes'));
 app.use('/api/parties', protect, require('./routes/partyRoutes'));
 app.use('/api/payments', protect, require('./routes/paymentRoutes'));
 app.use('/api/orders', protect, require('./routes/orderRoutes'));
