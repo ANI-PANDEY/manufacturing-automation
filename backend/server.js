@@ -63,18 +63,18 @@ app.use('/api/transactions', protect, require('./routes/transactionRoutes'));
 app.use('/api/historical-bills', protect, require('./routes/historicalBillRoutes'));
 
 // Health check
-app.get('/api/health', (req, res) => {
-  const mongoose = require('mongoose');
-  const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-  const host = mongoose.connection ? mongoose.connection.host : null;
-  res.json({
-    status: 'OK',
+app.get('/api/health', async (req, res) => {
+  const { checkPostgresHealth } = connectDB;
+  const pgHealth = await checkPostgresHealth();
+  res.status(pgHealth.connected ? 200 : 503).json({
+    status: pgHealth.connected ? 'OK' : 'DEGRADED',
     service: 'Manufacturing ERP API',
     database: {
-      connected: isDbConnected,
-      host: host,
-      name: mongoose.connection ? mongoose.connection.name : null,
-      type: host && host.includes('mongodb.net') ? 'MongoDB Atlas (Cloud)' : 'Local / In-Memory',
+      connected: pgHealth.connected,
+      engine: pgHealth.engine,
+      orm: pgHealth.orm,
+      type: 'PostgreSQL (Prisma)',
+      ...(pgHealth.error ? { error: pgHealth.error } : {}),
     },
     timestamp: new Date().toISOString(),
   });
