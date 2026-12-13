@@ -23,7 +23,6 @@ import {
   KeyRound,
   FileSpreadsheet,
   Database,
-  PanelLeft,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -91,8 +90,8 @@ const Navbar = ({
       <header className="w-full bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80 sticky top-0 z-40 shadow-sm font-sans transition-colors duration-200">
         <div className="w-full px-2.5 sm:px-4 lg:px-6">
           <div className="flex items-center justify-between h-14 sm:h-16 gap-1.5 sm:gap-2.5">
-            {/* LEFT: Mobile Drawer Toggle / Desktop Sidebar Toggle / Brand Logo / Enterprise */}
-            <div className="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
+            {/* LEFT: Mobile Drawer Toggle / Brand Logo / Enterprise */}
+            <div className="flex items-center space-x-2 sm:space-x-2.5 shrink-0">
               {/* Mobile Drawer Hamburger Button (< 768px) */}
               <button
                 type="button"
@@ -102,19 +101,6 @@ const Navbar = ({
               >
                 <Menu className="w-5 h-5" />
               </button>
-
-              {/* Desktop / Laptop Sidebar Toggle Button (>= 768px) */}
-              {toggleSidebar && (
-                <button
-                  type="button"
-                  onClick={toggleSidebar}
-                  title={isSidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar to widen workspace'}
-                  className="hidden md:inline-flex p-2 rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80 focus:outline-none transition shrink-0 cursor-pointer"
-                  aria-label="Toggle Sidebar"
-                >
-                  <PanelLeft className="w-4 h-4" />
-                </button>
-              )}
 
               {/* Logo Factory Icon */}
               <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/25 shrink-0 font-black">
