@@ -52,7 +52,7 @@ const Navbar = ({
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const dropdownRef = useRef(null);
 
-  const currentCompanyName = user?.companyName || 'StackPulse Enterprise';
+  const currentCompanyName = user?.companyName || 'Sahajo Enterprise';
 
   // Close profile dropdown when clicking outside
   useEffect(() => {
@@ -124,7 +124,7 @@ const Navbar = ({
               <div className="flex items-center space-x-1.5 sm:space-x-2">
                 {/* Brand Name - Hidden on extra-small mobile, shown on >= sm */}
                 <span className="font-extrabold text-sm sm:text-base tracking-tight text-slate-900 dark:text-white whitespace-nowrap hidden sm:inline shrink-0">
-                  {t('appTitle') || 'StackPulse ERP'}
+                  {t('appTitle') || 'Sahajo ERP'}
                 </span>
 
                 {/* Unified Enterprise & Industry Pill */}
@@ -152,10 +152,7 @@ const Navbar = ({
                 className="h-9 inline-flex items-center justify-center space-x-1.5 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-900/50 text-purple-700 dark:text-purple-300 px-2.5 xl:px-3 rounded-xl text-xs font-bold border border-purple-200/80 dark:border-purple-800/50 transition shadow-sm shrink-0 whitespace-nowrap active:scale-95 cursor-pointer"
               >
                 <PackagePlus className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
-                <span className="hidden 2xl:inline whitespace-nowrap">{t('inwardStock')}</span>
-                <kbd className="hidden 2xl:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-700 shrink-0">
-                  Alt+I
-                </kbd>
+                <span className="hidden xl:inline whitespace-nowrap">{t('inwardStock')}</span>
               </button>
 
               {/* Create Dispatch Button */}
@@ -165,10 +162,7 @@ const Navbar = ({
                 className="h-9 inline-flex items-center justify-center space-x-1.5 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/40 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 px-2.5 xl:px-3 rounded-xl text-xs font-bold border border-sky-200/80 dark:border-sky-800/50 transition shadow-sm shrink-0 whitespace-nowrap active:scale-95 cursor-pointer"
               >
                 <ShoppingCart className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                <span className="hidden 2xl:inline whitespace-nowrap">{t('createDispatch')}</span>
-                <kbd className="hidden 2xl:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-700 shrink-0">
-                  Alt+D
-                </kbd>
+                <span className="hidden xl:inline whitespace-nowrap">{t('createDispatch')}</span>
               </button>
 
               {/* Receive Payment Button */}
@@ -178,11 +172,8 @@ const Navbar = ({
                 className="h-9 inline-flex items-center space-x-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white px-2.5 xl:px-3.5 rounded-xl text-xs font-bold shadow-md shadow-emerald-500/20 transition transform active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <CreditCard className="w-4 h-4 text-white shrink-0" />
-                <span className="hidden sm:inline 2xl:hidden whitespace-nowrap">{t('payBalance') || 'Payment'}</span>
-                <span className="hidden 2xl:inline whitespace-nowrap">{t('receivePayment')}</span>
-                <kbd className="hidden 2xl:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-700/90 text-emerald-100 border border-emerald-400/30 shrink-0 font-bold">
-                  Alt+P
-                </kbd>
+                <span className="hidden sm:inline xl:hidden whitespace-nowrap">{t('payBalance') || 'Payment'}</span>
+                <span className="hidden xl:inline whitespace-nowrap">{t('receivePayment')}</span>
               </button>
 
               {/* Import Old Data Button */}
@@ -192,7 +183,7 @@ const Navbar = ({
                 className="h-9 inline-flex items-center justify-center space-x-1.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 px-2.5 xl:px-3 rounded-xl text-xs font-bold border border-indigo-200/80 dark:border-indigo-800/50 transition shadow-sm shrink-0 whitespace-nowrap active:scale-95 cursor-pointer"
               >
                 <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span className="hidden 2xl:inline whitespace-nowrap">{t('importData')}</span>
+                <span className="hidden xl:inline whitespace-nowrap">{t('importData')}</span>
               </button>
             </div>
 

@@ -59,45 +59,21 @@ const Sidebar = ({ activeTab, setActiveTab, isCollapsed = false, toggleSidebar }
             return (
               <button
                 key={item.id}
+                type="button"
                 onClick={() => setActiveTab(item.id)}
                 title={`${item.label} (${item.shortcut})`}
                 className={`w-full flex items-center ${
-                  isCollapsed ? 'justify-center px-2 py-3' : 'justify-between px-3.5 py-2.5'
-                } rounded-xl text-xs font-bold transition-all ${
+                  isCollapsed ? 'justify-center px-2 py-3' : 'px-3.5 py-2.5'
+                } rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   isActive
-                    ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 text-white shadow-lg shadow-indigo-600/25 border border-indigo-500/50 scale-[1.02]'
+                    ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 text-white shadow-lg shadow-indigo-600/25 border border-indigo-500/50'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-900/80 border border-transparent'
                 }`}
               >
-                <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'space-x-3'}`}>
+                <div className={`flex items-center min-w-0 ${isCollapsed ? 'justify-center' : 'space-x-3'}`}>
                   <Icon className={`w-4 h-4 shrink-0 transition-colors ${isActive ? 'text-white' : item.color}`} />
                   {!isCollapsed && <span className="truncate">{item.label}</span>}
                 </div>
-
-                {!isCollapsed && (
-                  <div className="flex items-center space-x-1.5 shrink-0">
-                    {item.badge && (
-                      <span
-                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
-                          isActive
-                            ? 'bg-indigo-900/80 text-indigo-100 border-indigo-400/40'
-                            : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                    <kbd
-                      className={`text-[9px] font-mono px-1.5 py-0.5 rounded border hidden xl:inline-block ${
-                        isActive
-                          ? 'bg-indigo-800/80 text-indigo-100 border-indigo-400/30'
-                          : 'bg-slate-100 dark:bg-slate-900 text-slate-400 border-slate-200 dark:border-slate-800'
-                      }`}
-                    >
-                      {item.shortcut}
-                    </kbd>
-                  </div>
-                )}
               </button>
             );
           })}

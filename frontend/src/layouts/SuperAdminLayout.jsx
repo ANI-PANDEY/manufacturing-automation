@@ -51,7 +51,7 @@ const SuperAdminLayout = ({ darkMode, toggleTheme }) => {
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-black text-sm sm:text-base tracking-tight">StackPulse SaaS Control</span>
+              <span className="font-black text-sm sm:text-base tracking-tight">Sahajo SaaS Control</span>
               <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
                 SUPER ADMIN
               </span>

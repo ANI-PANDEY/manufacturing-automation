@@ -130,7 +130,7 @@ const ResetPasswordModal = ({ isOpen, onClose }) => {
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                StackPulse Username or Email
+                Sahajo Username or Email
               </label>
               <span className="text-[10px] text-sky-500 font-mono bg-sky-500/10 px-1.5 py-0.5 rounded">
                 @stackpulse.com

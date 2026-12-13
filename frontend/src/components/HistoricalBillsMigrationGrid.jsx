@@ -594,8 +594,7 @@ const HistoricalBillsMigrationGrid = ({
           onClick={handleAddRow}
           className="inline-flex items-center space-x-1.5 text-xs font-black text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 px-4 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 border border-emerald-200 dark:border-emerald-800/50 transition self-start"
         >
-          <Plus className="w-4 h-4" />
-          <span>+ Add Item Row</span>
+          <span>Add Item Row</span>
         </button>
 
         {/* Real-time Computation Cards */}

@@ -188,10 +188,9 @@ const PartiesPage = ({ parties = [], onSelectPartyForLedger, onOpenPaymentModal,
 
           <button
             onClick={() => setShowModal(true)}
-            className="inline-flex items-center space-x-2 bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white px-5 py-2.5 rounded-2xl text-xs font-extrabold shadow-lg shadow-indigo-600/30 transition transform hover:-translate-y-0.5 active:scale-95 border border-indigo-400/30"
+            className="inline-flex items-center justify-center bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white px-5 py-2.5 rounded-2xl text-xs font-extrabold shadow-lg shadow-indigo-600/30 transition transform hover:-translate-y-0.5 active:scale-95 border border-indigo-400/30 whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" />
-            <span>+ Add Customer / Party</span>
+            <span>Add Customer / Party</span>
           </button>
         </div>
       </div>

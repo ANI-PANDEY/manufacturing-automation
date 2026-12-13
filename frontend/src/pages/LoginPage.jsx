@@ -30,7 +30,7 @@ const LoginPage = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [name, setName] = useState('');
   const [secretCode, setSecretCode] = useState('');
-  const [companyName, setCompanyName] = useState('StackPulse Enterprise');
+  const [companyName, setCompanyName] = useState('Sahajo Enterprise');
   const [role, setRole] = useState('ADMIN');
 
   const [showPassword, setShowPassword] = useState(false);
@@ -96,7 +96,7 @@ const LoginPage = () => {
         email: cleanEmail,
         password,
         role,
-        companyName: companyName.trim() || 'StackPulse Enterprise',
+        companyName: companyName.trim() || 'Sahajo Enterprise',
         secretCode: secretCode.trim() || '1234',
       });
       setLoading(false);
@@ -172,14 +172,14 @@ const LoginPage = () => {
             <Factory className="w-6 h-6 text-white" />
           </div>
           <h1 className="text-xl font-black tracking-tight text-white flex items-center justify-center gap-2">
-            <span>StackPulse</span>
+            <span>Sahajo</span>
             <span className="bg-sky-500/10 text-sky-400 border border-sky-500/30 text-[10px] uppercase font-bold px-2 py-0.5 rounded-full">
               ERP
             </span>
           </h1>
           <p className="text-xs text-slate-400 mt-1">
             {authMode === 'login' && 'Sign in to access your software'}
-            {authMode === 'register' && 'Create your StackPulse account'}
+            {authMode === 'register' && 'Create your Sahajo account'}
             {authMode === 'forgot' && 'Reset your password using your recovery PIN'}
           </p>
         </div>

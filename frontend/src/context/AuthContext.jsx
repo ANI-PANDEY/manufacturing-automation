@@ -249,7 +249,7 @@ export const AuthProvider = ({ children }) => {
           email: 'superadmin@stackpulse.com',
           role: 'super_admin',
           tenant_id: null,
-          companyName: 'StackPulse SaaS HQ',
+          companyName: 'Sahajo SaaS HQ',
         };
         const fallbackToken = 'offline_token_super_admin_2026';
         localStorage.setItem('erp_token', fallbackToken);
@@ -292,7 +292,7 @@ export const AuthProvider = ({ children }) => {
     const payload = {
       ...userData,
       email: cleanEmail,
-      companyName: userData.companyName || 'StackPulse Enterprise',
+      companyName: userData.companyName || 'Sahajo Enterprise',
     };
     try {
       if (isSupabaseConfigured && supabase) {
@@ -348,7 +348,7 @@ export const AuthProvider = ({ children }) => {
         name: payload.name,
         email: payload.email,
         role: payload.role || 'ADMIN',
-        companyName: payload.companyName || 'StackPulse Enterprise',
+        companyName: payload.companyName || 'Sahajo Enterprise',
       };
       const fallbackToken = `offline_token_${Date.now()}`;
       localStorage.setItem('erp_token', fallbackToken);

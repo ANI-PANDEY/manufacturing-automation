@@ -115,10 +115,9 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
 
           <button
             onClick={onOpenOrderModal}
-            className="inline-flex items-center space-x-2 bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 hover:from-sky-500 hover:to-blue-500 text-white px-5 py-2.5 rounded-2xl text-xs font-extrabold shadow-lg shadow-sky-600/30 transition transform hover:-translate-y-0.5 active:scale-95 border border-sky-400/30"
+            className="inline-flex items-center justify-center bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 hover:from-sky-500 hover:to-blue-500 text-white px-5 py-2.5 rounded-2xl text-xs font-extrabold shadow-lg shadow-sky-600/30 transition transform hover:-translate-y-0.5 active:scale-95 border border-sky-400/30 whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" />
-            <span>+ Create New Dispatch Invoice</span>
+            <span>Create New Dispatch Invoice</span>
           </button>
         </div>
       </div>

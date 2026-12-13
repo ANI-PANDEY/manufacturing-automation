@@ -1,7 +1,7 @@
 export const translations = {
   en: {
     // Brand & Header
-    appTitle: 'StackPulse ERP',
+    appTitle: 'Sahajo ERP',
     appSubtitle: 'Enterprise Manufacturing & Split Payment Reconciliation System',
     overviewDashboard: 'Overview Dashboard',
     partyLedger: 'Party Passbook Ledger',
@@ -123,7 +123,7 @@ export const translations = {
     savePaymentBtn: 'Save & Reconcile Payment',
 
     // Quick Guide
-    quickGuideTitle: 'How to Use StackPulse ERP',
+    quickGuideTitle: 'How to Use Sahajo ERP',
     quickGuideSubtitle: '4 simple steps to manage stock, orders, and customer payment passbooks',
     step1Title: 'Add B2B Parties',
     step1Desc: 'Register your customers and vendor suppliers with GSTIN & credit limits.',
@@ -137,7 +137,7 @@ export const translations = {
 
   hi: {
     // Brand & Header
-    appTitle: 'StackPulse ईआरपी',
+    appTitle: 'Sahajo ईआरपी',
     appSubtitle: 'मैन्युफैक्चरिंग एवं पार्ट पेमेंट हिसाब प्रणाली',
     overviewDashboard: 'ओवरव्यू डैशबोर्ड',
     partyLedger: 'पार्टी पासबुक लेजर (खाता)',
@@ -273,7 +273,7 @@ export const translations = {
 
   hi_en: {
     // Brand & Header
-    appTitle: 'StackPulse ERP',
+    appTitle: 'Sahajo ERP',
     appSubtitle: 'Manufacturing aur Split Payment Reconciliation System',
     overviewDashboard: 'Overview Dashboard',
     partyLedger: 'Party Passbook Ledger (Khata)',

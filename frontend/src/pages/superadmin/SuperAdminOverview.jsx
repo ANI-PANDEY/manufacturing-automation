@@ -6,7 +6,6 @@ import {
   IndianRupee,
   AlertTriangle,
   Search,
-  Plus,
   Eye,
   Settings2,
   RefreshCw,
@@ -179,9 +178,8 @@ const SuperAdminOverview = () => {
               setSelectedTenant(null);
               setDrawerOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition cursor-pointer"
+            className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition cursor-pointer whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" />
             <span>Onboard Manufacturer</span>
           </button>
         </div>
@@ -362,24 +360,26 @@ const SuperAdminOverview = () => {
                       <td className="py-3 px-4 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           <button
+                            type="button"
                             onClick={() => handleImpersonate(t)}
                             title="View Client Dashboard"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 text-[11px] font-bold transition cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 text-[11px] font-bold transition cursor-pointer whitespace-nowrap"
                           >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span className="hidden xl:inline">View Client</span>
+                            <Eye className="w-3.5 h-3.5 shrink-0" />
+                            <span>View Client</span>
                           </button>
 
                           <button
+                            type="button"
                             onClick={() => {
                               setDrawerMode('manage');
                               setSelectedTenant(t);
                               setDrawerOpen(true);
                             }}
                             title="Manage Plan, Renewal & Audit History"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[11px] font-bold transition cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[11px] font-bold transition cursor-pointer whitespace-nowrap"
                           >
-                            <Settings2 className="w-3.5 h-3.5" />
+                            <Settings2 className="w-3.5 h-3.5 shrink-0" />
                             <span>Manage</span>
                           </button>
                         </div>

@@ -253,23 +253,22 @@ const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
             className="inline-flex items-center space-x-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 text-white px-4 py-2.5 rounded-2xl text-xs font-extrabold shadow-lg shadow-teal-600/25 transition transform hover:-translate-y-0.5 active:scale-95"
           >
             <RefreshCw className="w-4 h-4 text-white" />
-            <span>+ Quick Restock</span>
+            <span>Quick Restock</span>
           </button>
 
           <button
             onClick={() => setShowProductModal(true)}
-            className="inline-flex items-center space-x-2 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white px-4 py-2.5 rounded-2xl text-xs font-extrabold shadow-lg shadow-indigo-600/25 transition transform hover:-translate-y-0.5 active:scale-95"
+            className="inline-flex items-center justify-center bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white px-4 py-2.5 rounded-2xl text-xs font-extrabold shadow-lg shadow-indigo-600/25 transition transform hover:-translate-y-0.5 active:scale-95 whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" />
-            <span>+ {activePreset.productButtonLabel}</span>
+            <span>{activePreset.productButtonLabel}</span>
           </button>
 
           <button
             onClick={onOpenInwardModal}
-            className="inline-flex items-center space-x-2 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white px-4 py-2.5 rounded-2xl text-xs font-extrabold shadow-lg shadow-purple-600/25 transition transform hover:-translate-y-0.5 active:scale-95"
+            className="inline-flex items-center space-x-2 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white px-4 py-2.5 rounded-2xl text-xs font-extrabold shadow-lg shadow-purple-600/25 transition transform hover:-translate-y-0.5 active:scale-95 whitespace-nowrap"
           >
             <PackagePlus className="w-4 h-4" />
-            <span>+ {activePreset.inwardButtonLabel}</span>
+            <span>{activePreset.inwardButtonLabel}</span>
           </button>
         </div>
       </div>
@@ -461,7 +460,7 @@ const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
                               className="inline-flex items-center space-x-1 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50 font-extrabold text-[11px] px-3 py-1.5 rounded-xl transition transform active:scale-95 shadow-sm"
                             >
                               <RefreshCw className="w-3.5 h-3.5 text-emerald-500" />
-                              <span>+ Restock</span>
+                              <span>Restock</span>
                             </button>
 
                             <button
@@ -541,7 +540,7 @@ const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
                             className="inline-flex items-center space-x-1 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-900/50 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/50 font-extrabold text-[11px] px-3 py-1.5 rounded-xl transition transform active:scale-95 shadow-sm"
                           >
                             <RefreshCw className="w-3.5 h-3.5 text-purple-500" />
-                            <span>+ Restock</span>
+                            <span>Restock</span>
                           </button>
 
                           <button

@@ -319,7 +319,7 @@ const PartyLedger = ({ parties = [], selectedPartyId: initialPartyId = '', onOpe
               className="inline-flex items-center space-x-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-black px-4 py-2 rounded-xl shadow-lg shadow-emerald-600/25 transition transform active:scale-95"
             >
               <CreditCard className="w-4 h-4" />
-              <span>+ {t('receivePayment')}</span>
+              <span>{t('receivePayment')}</span>
             </button>
           </div>
         </div>

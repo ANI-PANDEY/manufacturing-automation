@@ -85,7 +85,7 @@ const SubscriptionExpiredPage = () => {
               <span>Need Immediate Renewal or Support?</span>
             </div>
             <p className="text-[11px] text-slate-300 leading-relaxed">
-              Contact the StackPulse Billing & Support Team to renew your plan via UPI or Bank Transfer. Your manufacturing data is 100% safe and preserved.
+              Contact the Sahajo Billing & Support Team to renew your plan via UPI or Bank Transfer. Your manufacturing data is 100% safe and preserved.
             </p>
             <div className="flex flex-wrap gap-3 pt-1 text-xs font-bold text-white">
               <span className="inline-flex items-center gap-1.5 bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-700">
@@ -94,7 +94,7 @@ const SubscriptionExpiredPage = () => {
               </span>
               <span className="inline-flex items-center gap-1.5 bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-700">
                 <Mail className="w-3.5 h-3.5 text-sky-400" />
-                support@stackpulse.com
+                support@sahajo.com
               </span>
             </div>
           </div>

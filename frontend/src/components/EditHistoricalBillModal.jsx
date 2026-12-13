@@ -492,7 +492,6 @@ const EditHistoricalBillModal = ({
               onClick={handleAddItem}
               className="inline-flex items-center space-x-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 transition"
             >
-              <Plus className="w-3.5 h-3.5" />
               <span>{t('addLineItem')}</span>
             </button>
           </div>

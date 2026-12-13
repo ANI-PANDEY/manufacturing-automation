@@ -364,8 +364,7 @@ const BahiKhataMigrationGrid = ({ onSuccess, onCancel }) => {
           onClick={handleAddRow}
           className="inline-flex items-center space-x-1.5 text-xs font-extrabold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 px-3.5 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 border border-indigo-200 dark:border-indigo-800/50 transition self-start"
         >
-          <Plus className="w-4 h-4" />
-          <span>+ Add Another Customer</span>
+          <span>Add Another Customer</span>
         </button>
 
         {/* Live Calculation preview */}

@@ -1237,8 +1237,7 @@ const DataMigrationModal = ({
                     onClick={handleAddManualRow}
                     className="inline-flex items-center space-x-1.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800/60 text-xs font-bold px-3 py-1.5 rounded-xl transition"
                   >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>+ Add Row</span>
+                    <span>Add Row</span>
                   </button>
 
                   <button
