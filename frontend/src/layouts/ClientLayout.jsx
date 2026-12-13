@@ -8,7 +8,12 @@ import PartyLedger from '../pages/PartyLedger';
 import PartiesPage from '../pages/PartiesPage';
 import OrdersPage from '../pages/OrdersPage';
 import InventoryPage from '../pages/InventoryPage';
+import TeamSettingsPage from '../pages/settings/TeamSettingsPage';
+import BillingSettingsPage from '../pages/settings/BillingSettingsPage';
+import AuditLogsSettingsPage from '../pages/settings/AuditLogsSettingsPage';
+import NotificationsPage from '../pages/NotificationsPage';
 import MobileBottomNav from '../components/MobileBottomNav';
+import StaffPinSwitchModal from '../components/StaffPinSwitchModal';
 
 import ReceivePaymentModal from '../components/ReceivePaymentModal';
 import CreateOrderModal from '../components/CreateOrderModal';
@@ -37,6 +42,7 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
   const [isIndustryModalOpen, setIsIndustryModalOpen] = useState(false);
   const [isResetPasswordModalOpen, setIsResetPasswordModalOpen] = useState(false);
   const [isMigrationModalOpen, setIsMigrationModalOpen] = useState(false);
+  const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const [migrationModule, setMigrationModule] = useState('parties');
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
@@ -195,6 +201,7 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
         onOpenIndustryModal={() => setIsIndustryModalOpen(true)}
         onOpenResetPasswordModal={() => setIsResetPasswordModalOpen(true)}
         onOpenMigrationModal={handleOpenMigrationModal}
+        onOpenPinModal={() => setIsPinModalOpen(true)}
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         isSidebarCollapsed={isSidebarCollapsed}
@@ -255,6 +262,16 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
                 refreshTrigger={refreshTrigger}
               />
             )}
+
+            {activeTab === 'team' && (
+              <TeamSettingsPage onOpenPinModal={() => setIsPinModalOpen(true)} />
+            )}
+
+            {activeTab === 'billing' && <BillingSettingsPage />}
+
+            {activeTab === 'audit-logs' && <AuditLogsSettingsPage />}
+
+            {activeTab === 'notifications' && <NotificationsPage />}
           </div>
         </main>
       </div>
@@ -311,6 +328,11 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
         initialModule={migrationModule}
         existingParties={parties}
         onSuccess={handleTriggerRefresh}
+      />
+
+      <StaffPinSwitchModal
+        isOpen={isPinModalOpen}
+        onClose={() => setIsPinModalOpen(false)}
       />
     </div>
   );

@@ -1,11 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { ShoppingBag, Plus, Search, Filter, CheckCircle2, Clock, AlertCircle, Eye, Download, FileText, Trash2, ShieldAlert, FileSpreadsheet } from 'lucide-react';
-import { orderService } from '../services/api';
+import { orderService, orgService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
 import ViewInvoiceModal from '../components/ViewInvoiceModal';
 import DataMigrationModal from '../components/DataMigrationModal';
+import { usePermissions } from '../hooks/usePermissions';
+import { useToast } from '../components/ToastProvider';
 
 const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
+  const { hasPermission, activeName } = usePermissions();
+  const { showToast } = useToast();
   const [orders, setOrders] = useState([]);
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -51,6 +55,28 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
 
   const handleDeleteOrderConfirm = async () => {
     if (!orderToDelete) return;
+
+    // Stage 7: Maker-Checker Approval Workflow when staff lacks can_delete_bill permission
+    if (!hasPermission('can_delete_bill')) {
+      try {
+        setDeleteLoading(true);
+        await orgService.createApproval({
+          action_type: 'DELETE_INVOICE',
+          entity_type: 'invoice',
+          entity_id: orderToDelete._id,
+          requested_by_name: activeName,
+          payload: { orderNumber: orderToDelete.orderNumber, totalAmount: orderToDelete.totalAmount },
+        });
+        showToast(`Approval request sent to Admin to delete #${orderToDelete.orderNumber}`, 'info');
+        setOrderToDelete(null);
+        setIsBillModalOpen(false);
+      } catch (err) {
+        showToast(err.response?.data?.message || 'Failed to submit approval request', 'error');
+      } finally {
+        setDeleteLoading(false);
+      }
+      return;
+    }
 
     try {
       setDeleteLoading(true);

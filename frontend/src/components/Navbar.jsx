@@ -23,10 +23,13 @@ import {
   KeyRound,
   FileSpreadsheet,
   Database,
+  ScrollText,
+  UserCheck,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useIndustry } from '../context/IndustryContext';
+import NotificationBell from './NotificationBell';
 
 const Navbar = ({
   darkMode,
@@ -38,6 +41,7 @@ const Navbar = ({
   onOpenIndustryModal,
   onOpenResetPasswordModal,
   onOpenMigrationModal,
+  onOpenPinModal,
   activeTab,
   setActiveTab,
   isSidebarCollapsed = false,
@@ -251,6 +255,9 @@ const Navbar = ({
                 <span className="hidden 2xl:inline whitespace-nowrap">{t('resetPin')}</span>
               </button>
 
+              {/* Smart Notification Center Bell */}
+              <NotificationBell onNavigateTab={setActiveTab} />
+
               {/* User Profile & System Controls Dropdown */}
               <div className="relative z-50 shrink-0" ref={dropdownRef}>
                 <button
@@ -343,7 +350,7 @@ const Navbar = ({
                         <span>Edit Enterprise Title</span>
                       </button>
 
-                      {/* Change Industry Preset */}
+                      {/* Switch Industry Preset */}
                       <button
                         onClick={() => {
                           setIsProfileMenuOpen(false);
@@ -354,6 +361,56 @@ const Navbar = ({
                         <Sliders className="w-4 h-4 text-slate-400" />
                         <span>Switch Industry Preset</span>
                       </button>
+
+                      {/* Quick Switch Staff PIN */}
+                      {onOpenPinModal && (
+                        <button
+                          onClick={() => {
+                            setIsProfileMenuOpen(false);
+                            onOpenPinModal();
+                          }}
+                          className="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
+                        >
+                          <UserCheck className="w-4 h-4 text-indigo-500" />
+                          <span>Staff Quick Switch (PIN)</span>
+                        </button>
+                      )}
+
+                      {/* Enterprise Settings Links */}
+                      <div className="pt-1 mt-1 border-t border-slate-100 dark:border-slate-800 space-y-1">
+                        <button
+                          onClick={() => {
+                            setIsProfileMenuOpen(false);
+                            setActiveTab && setActiveTab('team');
+                          }}
+                          className="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
+                        >
+                          <Users className="w-4 h-4 text-sky-500" />
+                          <span>Team & Staff RBAC</span>
+                        </button>
+
+                        <button
+                          onClick={() => {
+                            setIsProfileMenuOpen(false);
+                            setActiveTab && setActiveTab('billing');
+                          }}
+                          className="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
+                        >
+                          <CreditCard className="w-4 h-4 text-emerald-500" />
+                          <span>Plan, Renewal & GST Billing</span>
+                        </button>
+
+                        <button
+                          onClick={() => {
+                            setIsProfileMenuOpen(false);
+                            setActiveTab && setActiveTab('audit-logs');
+                          }}
+                          className="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
+                        >
+                          <ScrollText className="w-4 h-4 text-purple-500" />
+                          <span>Audit Logs</span>
+                        </button>
+                      </div>
 
                       {/* Reset / Change Password */}
                       <button

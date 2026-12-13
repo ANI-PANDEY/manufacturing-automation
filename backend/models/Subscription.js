@@ -32,6 +32,16 @@ const subscriptionSchema = new mongoose.Schema(
       default: 3,
       min: 0,
     },
+    addon_extra_seats: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    billing_cycle: {
+      type: String,
+      enum: ['monthly', 'quarterly', 'yearly'],
+      default: 'monthly',
+    },
     payment_status: {
       type: String,
       enum: ['paid', 'pending', 'overdue'],

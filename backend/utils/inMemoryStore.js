@@ -220,6 +220,46 @@ class InMemoryStore {
 
     this.transactions = [];
     this.historicalBills = [];
+    this.orgMembers = [
+      {
+        _id: 'mem_owner_001',
+        tenant_id: 'ten_default_001',
+        user_id: 'usr_admin_default',
+        full_name: 'Sahajo Administrator',
+        email: 'admin@stackpulse.com',
+        phone: '+91 98201 12345',
+        role: 'owner',
+        custom_permissions: {
+          can_create_bill: true,
+          can_edit_bill: true,
+          can_delete_bill: true,
+          can_edit_stock: true,
+          can_view_reports: true,
+          can_manage_staff: true,
+          can_manage_billing: true,
+        },
+        quick_pin_hash: '',
+        is_active: true,
+        last_login_at: new Date(),
+        created_at: new Date(),
+      },
+    ];
+    this.subscriptionInvoices = [];
+    this.auditLogs = [];
+    this.notifications = [
+      {
+        _id: 'notif_welcome_001',
+        tenant_id: 'ten_default_001',
+        category: 'system',
+        priority: 'medium',
+        title: 'Welcome to Sahajo Enterprise',
+        message: 'Your multi-tenant workspace, team RBAC, GST billing, and audit logs are active.',
+        action_url: '/dashboard/settings/billing',
+        is_read: false,
+        created_at: new Date(),
+      },
+    ];
+    this.approvalRequests = [];
 
     // Initialize in-memory users array with pbkdf2 compatible hashes
     const crypto = require('crypto');

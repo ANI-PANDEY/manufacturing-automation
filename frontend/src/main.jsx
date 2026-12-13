@@ -5,18 +5,21 @@ import App from './App.jsx'
 import { LanguageProvider } from './context/LanguageContext'
 import { AuthProvider } from './context/AuthContext'
 import { IndustryProvider } from './context/IndustryContext'
+import { ToastProvider } from './components/ToastProvider'
 import './index.css'
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <BrowserRouter>
-      <AuthProvider>
-        <LanguageProvider>
-          <IndustryProvider>
-            <App />
-          </IndustryProvider>
-        </LanguageProvider>
-      </AuthProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <LanguageProvider>
+            <IndustryProvider>
+              <App />
+            </IndustryProvider>
+          </LanguageProvider>
+        </AuthProvider>
+      </ToastProvider>
     </BrowserRouter>
   </React.StrictMode>,
 )

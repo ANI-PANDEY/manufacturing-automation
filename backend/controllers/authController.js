@@ -242,7 +242,54 @@ exports.login = async (req, res, next) => {
 
     const normalizedRole = formatAuthRole(user.role);
     const tenantId = user.tenant_id ? String(user.tenant_id) : null;
-    const token = generateSessionToken({ ... (user.toObject ? user.toObject() : user), role: normalizedRole, tenant_id: tenantId });
+
+    // If staff user logs in, verify their OrgMember active status and load custom_permissions
+    let staffPermissions = null;
+    let memberRole = null;
+    let memberId = null;
+    if (normalizedRole === 'staff' && tenantId) {
+      let member = null;
+      if (isDbConnected && mongoose.Types.ObjectId.isValid(tenantId)) {
+        const OrgMember = require('../models/OrgMember');
+        member = await OrgMember.findOne({
+          tenant_id: tenantId,
+          $or: [{ user_id: user._id }, { email: user.email }],
+        });
+        if (member) {
+          if (!member.is_active) {
+            return res.status(403).json({
+              success: false,
+              message: 'Your staff access has been deactivated by your organization admin.',
+            });
+          }
+          member.last_login_at = new Date();
+          await member.save();
+          staffPermissions = member.custom_permissions;
+          memberRole = member.role;
+          memberId = String(member._id);
+        }
+      } else if (Array.isArray(store.orgMembers)) {
+        member = store.orgMembers.find(
+          (m) =>
+            String(m.tenant_id) === tenantId &&
+            (String(m.user_id) === String(user._id) || m.email === user.email)
+        );
+        if (member) {
+          if (!member.is_active) {
+            return res.status(403).json({
+              success: false,
+              message: 'Your staff access has been deactivated by your organization admin.',
+            });
+          }
+          member.last_login_at = new Date();
+          staffPermissions = member.custom_permissions;
+          memberRole = member.role;
+          memberId = String(member._id);
+        }
+      }
+    }
+
+    const token = generateSessionToken({ ...(user.toObject ? user.toObject() : user), role: normalizedRole, tenant_id: tenantId });
 
     let tenantAccess = { allowed: true, status: 'active', tenant: null, subscription: null };
     if (normalizedRole !== 'super_admin' && tenantId) {
@@ -258,6 +305,9 @@ exports.login = async (req, res, next) => {
         name: user.name,
         email: user.email,
         role: normalizedRole,
+        memberRole,
+        memberId,
+        custom_permissions: staffPermissions,
         tenant_id: tenantId,
         companyName: tenantAccess.tenant?.company_name || user.companyName,
         tenant: tenantAccess.tenant || null,

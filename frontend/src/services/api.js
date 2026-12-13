@@ -32,6 +32,15 @@ api.interceptors.request.use(
     if (impersonateId) {
       config.headers['X-Impersonate-Tenant'] = impersonateId;
     }
+    const activeStaff = localStorage.getItem('erp_active_staff');
+    if (activeStaff) {
+      try {
+        const staffObj = JSON.parse(activeStaff);
+        if (staffObj?._id) config.headers['X-Staff-Id'] = staffObj._id;
+        if (staffObj?.full_name) config.headers['X-Staff-Name'] = staffObj.full_name;
+        if (staffObj?.role) config.headers['X-Staff-Role'] = staffObj.role;
+      } catch (_) {}
+    }
     return config;
   },
   (error) => Promise.reject(error)
@@ -141,6 +150,29 @@ export const superAdminService = {
   createPlan: (data) => api.post('/super-admin/plans', data),
   updatePlan: (id, data) => api.put(`/super-admin/plans/${id}`, data),
   runRenewalCheck: () => api.post('/super-admin/run-renewal-check'),
+};
+
+export const orgService = {
+  getMembers: () => api.get('/org/team/members'),
+  addMember: (data) => api.post('/org/team/members', data),
+  updateMember: (id, data) => api.put(`/org/team/members/${id}`, data),
+  revokeMember: (id) => api.post(`/org/team/members/${id}/revoke`),
+  switchPin: (pin) => api.post('/org/team/switch-pin', { pin }),
+
+  getBilling: () => api.get('/org/billing'),
+  activatePlan: (data) => api.post('/org/billing/activate', data),
+  updateOrgProfile: (data) => api.put('/org/billing/org-profile', data),
+
+  getAuditLogs: (params) => api.get('/org/audit-logs', { params }),
+
+  getNotifications: () => api.get('/org/notifications'),
+  markNotificationRead: (id) => api.patch(`/org/notifications/${id}/read`),
+  markAllNotificationsRead: () => api.patch('/org/notifications/read-all'),
+
+  getApprovals: () => api.get('/org/approvals'),
+  createApproval: (data) => api.post('/org/approvals', data),
+  approveRequest: (id) => api.post(`/org/approvals/${id}/approve`),
+  rejectRequest: (id) => api.post(`/org/approvals/${id}/reject`),
 };
 
 export default api;

@@ -28,6 +28,26 @@ const tenantSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    legal_name: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    pan: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    address: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    state_code: {
+      type: String,
+      trim: true,
+      default: '27',
+    },
     city_state: {
       type: String,
       trim: true,
