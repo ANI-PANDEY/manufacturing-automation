@@ -16,10 +16,23 @@ const TENANT_SCOPED_MODELS = new Set([
   'PaymentTransaction',
   'Transaction',
   'HistoricalBill',
+  'OrgMember',
+  'ApprovalRequest',
+  'AuditLog',
+  'Notification',
+  'SubscriptionInvoice',
 ]);
 
 const runWithTenant = (tenantId, fn) => {
-  return tenantStorage.run({ tenantId: tenantId || null }, fn);
+  return tenantStorage.run({ tenantId: tenantId || null }, () => {
+    const result = fn();
+    if (result && typeof result.then === 'function') {
+      return new Promise((resolve, reject) => {
+        result.then(resolve, reject);
+      });
+    }
+    return result;
+  });
 };
 
 const getCurrentTenantId = () => {
@@ -27,7 +40,7 @@ const getCurrentTenantId = () => {
   return store ? store.tenantId : null;
 };
 
-const isValidUuid = (value) => typeof value === 'string' && UUID_REGEX.test(value);
+const isValidUuid = (value) => typeof value === 'string' && UUID_REGEX.test(value.trim());
 
 /**
  * Prisma Client Extension backed by AsyncLocalStorage.
@@ -46,10 +59,11 @@ const createTenantPrismaExtension = () => {
             return query(args);
           }
 
-          const currentTenant = getCurrentTenantId();
-          if (!isValidUuid(currentTenant)) {
+          const rawTenant = getCurrentTenantId();
+          if (!isValidUuid(rawTenant)) {
             return query(args);
           }
+          const currentTenant = rawTenant.trim();
 
           const nextArgs = args ? { ...args } : {};
 
