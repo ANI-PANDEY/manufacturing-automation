@@ -13,12 +13,12 @@ const generateSalt = () => {
   return crypto.randomBytes(16).toString('hex');
 };
 
-// Helper to normalize username or email with @stackpulse.com domain
+// Helper to normalize username or email with @sahajo.com domain for new users
 const normalizeEmail = (input) => {
   if (!input) return '';
   let clean = String(input).toLowerCase().trim();
   if (!clean.includes('@')) {
-    clean = `${clean}@stackpulse.com`;
+    clean = `${clean}@sahajo.com`;
   }
   return clean;
 };
@@ -213,15 +213,24 @@ exports.login = async (req, res, next) => {
 
     if (isDbConnected) {
       user = await User.findOne({ email: cleanEmail });
+      // Backward compatibility for legacy @stackpulse.com demo/existing accounts
+      if (!user && cleanEmail.endsWith('@sahajo.com')) {
+        const legacyAlt = cleanEmail.replace(/@sahajo\.com$/, '@stackpulse.com');
+        user = await User.findOne({ email: legacyAlt });
+      }
     }
 
     // Fallback to in-memory store if DB not connected or user not in DB
     if (!user && Array.isArray(store.users)) {
       user = store.users.find((u) => u.email.toLowerCase() === cleanEmail);
+      if (!user && cleanEmail.endsWith('@sahajo.com')) {
+        const legacyAlt = cleanEmail.replace(/@sahajo\.com$/, '@stackpulse.com');
+        user = store.users.find((u) => u.email.toLowerCase() === legacyAlt);
+      }
     }
 
     // Direct check for default admin credentials if DB user was not loaded
-    if (!user && cleanEmail === 'admin@stackpulse.com' && password === 'admin123') {
+    if (!user && (cleanEmail === 'admin@stackpulse.com' || cleanEmail === 'admin@sahajo.com') && password === 'admin123') {
       user = Array.isArray(store.users) ? store.users.find((u) => u.email === 'admin@stackpulse.com') : null;
     }
 

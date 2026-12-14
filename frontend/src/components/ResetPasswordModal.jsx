@@ -15,7 +15,7 @@ import { useAuth } from '../context/AuthContext';
 const ResetPasswordModal = ({ isOpen, onClose }) => {
   const { user, resetPassword } = useAuth();
 
-  const [email, setEmail] = useState(user?.email || 'admin@stackpulse.com');
+  const [email, setEmail] = useState(user?.email || 'admin@sahajo.com');
   const [secretCode, setSecretCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -133,7 +133,7 @@ const ResetPasswordModal = ({ isOpen, onClose }) => {
                 Sahajo Username or Email
               </label>
               <span className="text-[10px] text-sky-500 font-mono bg-sky-500/10 px-1.5 py-0.5 rounded">
-                @stackpulse.com
+                @sahajo.com
               </span>
             </div>
             <div className="relative">
@@ -142,7 +142,7 @@ const ResetPasswordModal = ({ isOpen, onClose }) => {
                 type="text"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="e.g. aniket or aniket@stackpulse.com"
+                placeholder="e.g. aniket or aniket@sahajo.com"
                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                 required
               />

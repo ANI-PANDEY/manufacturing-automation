@@ -175,12 +175,12 @@ export const AuthProvider = ({ children }) => {
     checkAuthStatus();
   }, []);
 
-  // Helper to normalize username/email with @stackpulse.com domain
+  // Helper to normalize username/email with @sahajo.com domain for new users
   const normalizeEmail = (input) => {
     if (!input) return '';
     let clean = String(input).toLowerCase().trim();
     if (!clean.includes('@')) {
-      clean = `${clean}@stackpulse.com`;
+      clean = `${clean}@sahajo.com`;
     }
     return clean;
   };
@@ -241,8 +241,8 @@ export const AuthProvider = ({ children }) => {
       }
     } catch (err) {
       console.warn('[Login]: Network/Server error, attempting offline admin check:', err.message);
-      // Fail-safe client offline check ONLY for stackpulse admin / superadmin and ONLY on network connection failure
-      if (!err.response && cleanEmail === 'superadmin@stackpulse.com' && password === 'superadmin123') {
+      // Fail-safe client offline check ONLY for Sahajo admin / superadmin and ONLY on network connection failure
+      if (!err.response && (cleanEmail === 'superadmin@stackpulse.com' || cleanEmail === 'superadmin@sahajo.com') && password === 'superadmin123') {
         const fallbackSuper = {
           id: 'usr_super_admin',
           name: 'Founder & Super Admin',
@@ -260,7 +260,7 @@ export const AuthProvider = ({ children }) => {
         setLoading(false);
         return { success: true, user: fallbackSuper, redirectTo: '/super-admin' };
       }
-      if (!err.response && cleanEmail === 'admin@stackpulse.com' && password === 'admin123') {
+      if (!err.response && (cleanEmail === 'admin@stackpulse.com' || cleanEmail === 'admin@sahajo.com') && password === 'admin123') {
         const fallbackUser = {
           id: 'usr_admin_default',
           name: 'StackPulse Administrator',
