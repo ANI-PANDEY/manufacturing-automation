@@ -84,30 +84,49 @@ const migrateToMultiTenant = async () => {
       defaultEnterprisePlan = (await Plan.findOne({ name: 'Enterprise' })) || (await Plan.findOne({}));
     }
 
-    // 2. Ensure Super Admin account exists
-    let superAdmin = await User.findOne({ email: 'superadmin@stackpulse.com' });
+    // 2. Ensure Super Admin account exists (migrate legacy @stackpulse.com if present)
+    let superAdmin = await User.findOne({ email: 'superadmin@sahajo.com' });
     if (!superAdmin) {
-      const salt = generateSalt();
-      superAdmin = await User.create({
-        name: 'Founder & Super Admin',
-        email: 'superadmin@stackpulse.com',
-        passwordHash: hashPassword('superadmin123', salt),
-        salt,
-        securityCodeHash: hashPassword('1234', salt),
-        role: 'super_admin',
-        tenant_id: null,
-        companyName: 'StackPulse SaaS HQ',
-      });
-      console.log('[SaaS Migration]: Created Super Admin account -> superadmin@stackpulse.com');
+      const legacySuperAdmin = await User.findOne({ email: 'superadmin@stackpulse.com' });
+      if (legacySuperAdmin) {
+        legacySuperAdmin.email = 'superadmin@sahajo.com';
+        legacySuperAdmin.companyName = 'Sahajo SaaS HQ';
+        await legacySuperAdmin.save();
+        superAdmin = legacySuperAdmin;
+        console.log('[SaaS Migration]: Migrated superadmin@stackpulse.com -> superadmin@sahajo.com');
+      } else {
+        const salt = generateSalt();
+        superAdmin = await User.create({
+          name: 'Founder & Super Admin',
+          email: 'superadmin@sahajo.com',
+          passwordHash: hashPassword('superadmin123', salt),
+          salt,
+          securityCodeHash: hashPassword('1234', salt),
+          role: 'super_admin',
+          tenant_id: null,
+          companyName: 'Sahajo SaaS HQ',
+        });
+        console.log('[SaaS Migration]: Created Super Admin account -> superadmin@sahajo.com');
+      }
     }
 
     // 3. Ensure Default Tenant exists for existing manufacturing data
-    let defaultTenant = await Tenant.findOne({ email: 'admin@stackpulse.com' });
+    let defaultTenant = await Tenant.findOne({ email: 'admin@sahajo.com' });
+    if (!defaultTenant) {
+      defaultTenant = await Tenant.findOne({ email: 'admin@stackpulse.com' });
+      if (defaultTenant) {
+        defaultTenant.email = 'admin@sahajo.com';
+        if (defaultTenant.company_name === 'StackPulse Enterprise') defaultTenant.company_name = 'Sahajo Enterprise';
+        if (defaultTenant.owner_name === 'StackPulse Administrator') defaultTenant.owner_name = 'Sahajo Administrator';
+        await defaultTenant.save();
+        console.log('[SaaS Migration]: Migrated default Tenant email to admin@sahajo.com');
+      }
+    }
     if (!defaultTenant) {
       defaultTenant = await Tenant.create({
-        company_name: 'StackPulse Enterprise',
-        owner_name: 'StackPulse Administrator',
-        email: 'admin@stackpulse.com',
+        company_name: 'Sahajo Enterprise',
+        owner_name: 'Sahajo Administrator',
+        email: 'admin@sahajo.com',
         phone: '+91 98201 12345',
         gst_number: '27AAACS1234A1Z5',
         city_state: 'Mumbai, Maharashtra',
@@ -158,7 +177,7 @@ const migrateToMultiTenant = async () => {
       }
 
       if (!u.tenant_id) {
-        if (u.email === 'admin@stackpulse.com') {
+        if (u.email === 'admin@sahajo.com' || u.email === 'admin@stackpulse.com') {
           u.tenant_id = defaultTenant._id;
         } else {
           // Check if a Tenant already exists for this user's email or companyName

@@ -385,10 +385,10 @@ class InMemoryStore {
       {
         _id: 'log_001',
         admin_id: 'usr_super_admin',
-        admin_email: 'superadmin@stackpulse.com',
+        admin_email: 'superadmin@sahajo.com',
         tenant_id: defaultTenantId,
         action: 'TENANT_CREATED',
-        details: { company_name: 'StackPulse Enterprise', plan: 'Enterprise' },
+        details: { company_name: 'Sahajo Enterprise', plan: 'Enterprise' },
         timestamp: minusDays(45),
       },
     ];
@@ -397,24 +397,24 @@ class InMemoryStore {
       {
         _id: 'usr_super_admin',
         name: 'Founder & Super Admin',
-        email: 'superadmin@stackpulse.com',
+        email: 'superadmin@sahajo.com',
         passwordHash: pbkdf2('superadmin123', superSalt),
         salt: superSalt,
         securityCodeHash: pbkdf2('1234', superSalt),
         role: 'super_admin',
         tenant_id: null,
-        companyName: 'StackPulse SaaS HQ',
+        companyName: 'Sahajo SaaS HQ',
       },
       {
         _id: 'usr_admin_default',
-        name: 'StackPulse Administrator',
-        email: 'admin@stackpulse.com',
+        name: 'Sahajo Administrator',
+        email: 'admin@sahajo.com',
         passwordHash: pbkdf2('admin123', adminSalt),
         salt: adminSalt,
         securityCodeHash: pbkdf2('1234', adminSalt),
         role: 'tenant_admin',
         tenant_id: defaultTenantId,
-        companyName: 'StackPulse Enterprise',
+        companyName: 'Sahajo Enterprise',
       },
     ];
 

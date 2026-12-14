@@ -29,13 +29,13 @@ if (!store.users) {
   store.users = [
     {
       _id: 'usr_admin_default',
-      name: 'StackPulse Administrator',
-      email: 'admin@stackpulse.com',
+      name: 'Sahajo Administrator',
+      email: 'admin@sahajo.com',
       passwordHash: hashPassword('admin123', defaultSalt),
       salt: defaultSalt,
       securityCodeHash: hashPassword('1234', defaultSalt),
       role: 'ADMIN',
-      companyName: 'StackPulse Enterprise',
+      companyName: 'Sahajo Enterprise',
       createdAt: new Date(),
     },
   ];
@@ -102,9 +102,34 @@ const ensureDefaultAdmin = async () => {
   try {
     const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
     if (isDbConnected) {
-      // Migrate any legacy manufacturer admin account to StackPulse admin and purge manufacturer records
+      // Migrate any legacy manufacturer or @stackpulse.com accounts to @sahajo.com
       const legacyAdmin = await User.findOne({ email: 'admin@manufacturer.com' });
-      let admin = await User.findOne({ email: 'admin@stackpulse.com' });
+      const oldStackPulseAdmin = await User.findOne({ email: 'admin@stackpulse.com' });
+      let admin = await User.findOne({ email: 'admin@sahajo.com' });
+
+      if (oldStackPulseAdmin && !admin) {
+        oldStackPulseAdmin.email = 'admin@sahajo.com';
+        if (oldStackPulseAdmin.name === 'StackPulse Administrator') oldStackPulseAdmin.name = 'Sahajo Administrator';
+        if (oldStackPulseAdmin.companyName === 'StackPulse Enterprise') oldStackPulseAdmin.companyName = 'Sahajo Enterprise';
+        await oldStackPulseAdmin.save();
+        admin = oldStackPulseAdmin;
+        console.log('[Auth]: Legacy admin@stackpulse.com migrated to admin@sahajo.com.');
+      } else if (oldStackPulseAdmin && admin) {
+        await User.deleteOne({ _id: oldStackPulseAdmin._id });
+        console.log('[Auth]: Purged duplicate legacy admin@stackpulse.com.');
+      }
+
+      // Migrate any remaining @stackpulse.com users in DB to @sahajo.com
+      const remainingLegacyUsers = await User.find({ email: /@stackpulse\.com$/i });
+      for (const u of remainingLegacyUsers) {
+        const nextEmail = u.email.replace(/@stackpulse\.com$/i, '@sahajo.com').toLowerCase();
+        const conflict = await User.findOne({ email: nextEmail });
+        if (!conflict) {
+          u.email = nextEmail;
+          await u.save();
+          console.log(`[Auth]: Migrated user to ${u.email}.`);
+        }
+      }
 
       if (legacyAdmin && admin) {
         const Party = require('../models/Party');
@@ -122,31 +147,31 @@ const ensureDefaultAdmin = async () => {
         await User.deleteMany({ email: 'admin@manufacturer.com' });
         console.log('[Auth]: Legacy admin@manufacturer.com purged from DB.');
       } else if (legacyAdmin && !admin) {
-        legacyAdmin.email = 'admin@stackpulse.com';
-        legacyAdmin.name = 'StackPulse Administrator';
-        legacyAdmin.companyName = 'StackPulse Enterprise';
+        legacyAdmin.email = 'admin@sahajo.com';
+        legacyAdmin.name = 'Sahajo Administrator';
+        legacyAdmin.companyName = 'Sahajo Enterprise';
         await legacyAdmin.save();
         admin = legacyAdmin;
-        console.log('[Auth]: Legacy admin@manufacturer.com converted to admin@stackpulse.com.');
+        console.log('[Auth]: Legacy admin@manufacturer.com converted to admin@sahajo.com.');
       }
 
       // Purge any other leftover @manufacturer.com accounts
       await User.deleteMany({ email: /@manufacturer\.com$/i });
       if (!admin) {
-        console.log('[Auth]: No admin found in DB. Auto-seeding default StackPulse Admin account...');
+        console.log('[Auth]: No admin found in DB. Auto-seeding default Sahajo Admin account...');
         const salt = generateSalt();
         const passwordHash = hashPassword('admin123', salt);
         const securityCodeHash = hashPassword('1234', salt);
         admin = await User.create({
-          name: 'StackPulse Administrator',
-          email: 'admin@stackpulse.com',
+          name: 'Sahajo Administrator',
+          email: 'admin@sahajo.com',
           passwordHash,
           salt,
           securityCodeHash,
           role: 'ADMIN',
-          companyName: 'StackPulse Enterprise',
+          companyName: 'Sahajo Enterprise',
         });
-        console.log('[Auth]: Default StackPulse Admin user created in DB -> admin@stackpulse.com');
+        console.log('[Auth]: Default Sahajo Admin user created in DB -> admin@sahajo.com');
       } else if (!admin.securityCodeHash) {
         admin.securityCodeHash = hashPassword('1234', admin.salt);
         await admin.save();
@@ -199,11 +224,19 @@ exports.login = async (req, res, next) => {
 
     const cleanEmail = normalizeEmail(email);
 
-    // Explicitly reject any legacy manufacturer domain
+    // Explicitly reject retired legacy domains
     if (cleanEmail === 'admin@manufacturer.com' || cleanEmail.endsWith('@manufacturer.com')) {
       return res.status(401).json({
         success: false,
-        message: 'The manufacturer account has been removed. Please log in with admin@stackpulse.com (or username "admin").',
+        message: 'The manufacturer account has been removed. Please log in with admin@sahajo.com (or username "admin").',
+      });
+    }
+
+    if (cleanEmail.endsWith('@stackpulse.com')) {
+      return res.status(401).json({
+        success: false,
+        code: 'LEGACY_DOMAIN_RETIRED',
+        message: 'The @stackpulse.com domain has been retired. Please log in with your @sahajo.com account.',
       });
     }
 
@@ -213,31 +246,23 @@ exports.login = async (req, res, next) => {
 
     if (isDbConnected) {
       user = await User.findOne({ email: cleanEmail });
-      // Backward compatibility for legacy @stackpulse.com demo/existing accounts
-      if (!user && cleanEmail.endsWith('@sahajo.com')) {
-        const legacyAlt = cleanEmail.replace(/@sahajo\.com$/, '@stackpulse.com');
-        user = await User.findOne({ email: legacyAlt });
-      }
     }
 
     // Fallback to in-memory store if DB not connected or user not in DB
     if (!user && Array.isArray(store.users)) {
       user = store.users.find((u) => u.email.toLowerCase() === cleanEmail);
-      if (!user && cleanEmail.endsWith('@sahajo.com')) {
-        const legacyAlt = cleanEmail.replace(/@sahajo\.com$/, '@stackpulse.com');
-        user = store.users.find((u) => u.email.toLowerCase() === legacyAlt);
-      }
     }
 
     // Direct check for default admin credentials if DB user was not loaded
-    if (!user && (cleanEmail === 'admin@stackpulse.com' || cleanEmail === 'admin@sahajo.com') && password === 'admin123') {
-      user = Array.isArray(store.users) ? store.users.find((u) => u.email === 'admin@stackpulse.com') : null;
+    if (!user && cleanEmail === 'admin@sahajo.com' && password === 'admin123') {
+      user = Array.isArray(store.users) ? store.users.find((u) => u.email === 'admin@sahajo.com') : null;
     }
 
     if (!user) {
-      return res.status(401).json({
+      return res.status(404).json({
         success: false,
-        message: 'Invalid credentials. User account not found.',
+        code: 'USER_NOT_FOUND',
+        message: 'No user found with that email or username.',
       });
     }
 
@@ -534,11 +559,18 @@ exports.resetPassword = async (req, res, next) => {
     const cleanEmail = normalizeEmail(email);
     const cleanSecretCode = String(secretCode).trim().toLowerCase();
 
-    // Reject legacy manufacturer domain
+    // Reject retired legacy domains
     if (cleanEmail === 'admin@manufacturer.com' || cleanEmail.endsWith('@manufacturer.com')) {
       return res.status(400).json({
         success: false,
-        message: 'The manufacturer domain has been removed. Please reset password using admin@stackpulse.com (or username "admin").',
+        message: 'The manufacturer domain has been removed. Please reset password using admin@sahajo.com (or username "admin").',
+      });
+    }
+
+    if (cleanEmail.endsWith('@stackpulse.com')) {
+      return res.status(400).json({
+        success: false,
+        message: 'The @stackpulse.com domain has been retired. Please reset password using your @sahajo.com account.',
       });
     }
 

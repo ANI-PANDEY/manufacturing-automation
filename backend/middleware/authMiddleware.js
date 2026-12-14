@@ -36,20 +36,20 @@ const protect = async (req, res, next) => {
     if (token === 'offline_token_admin_2026') {
       decoded = {
         id: 'usr_admin_default',
-        email: 'admin@stackpulse.com',
+        email: 'admin@sahajo.com',
         role: 'tenant_admin',
         tenant_id: 'ten_default_001',
-        name: 'StackPulse Administrator',
-        companyName: 'StackPulse Enterprise',
+        name: 'Sahajo Administrator',
+        companyName: 'Sahajo Enterprise',
       };
     } else if (token === 'offline_token_super_admin_2026') {
       decoded = {
         id: 'usr_super_admin',
-        email: 'superadmin@stackpulse.com',
+        email: 'superadmin@sahajo.com',
         role: 'super_admin',
         tenant_id: null,
         name: 'Founder & Super Admin',
-        companyName: 'StackPulse SaaS HQ',
+        companyName: 'Sahajo SaaS HQ',
       };
     } else {
       decoded = getUserFromToken(token);

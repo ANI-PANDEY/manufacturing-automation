@@ -17,10 +17,12 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useToast } from '../components/ToastProvider';
 
 const LoginPage = () => {
   const navigate = useNavigate();
   const { login, register, resetPassword } = useAuth();
+  const { showToast } = useToast();
 
   // Mode switcher: 'login' | 'register' | 'forgot'
   const [authMode, setAuthMode] = useState('login');
@@ -41,7 +43,7 @@ const LoginPage = () => {
   const [successMsg, setSuccessMsg] = useState('');
 
   const fillAdminCredentials = () => {
-    setEmail('admin@stackpulse.com');
+    setEmail('admin@sahajo.com');
     setPassword('admin123');
     setSecretCode('1234');
     setErrorMsg('');
@@ -63,7 +65,9 @@ const LoginPage = () => {
       const result = await login(cleanEmail, password);
       setLoading(false);
       if (!result.success) {
-        setErrorMsg(result.message || 'Invalid credentials. Please try again.');
+        const msg = result.message || 'No user found or invalid credentials.';
+        setErrorMsg(msg);
+        showToast(msg, 'error', 5000);
       } else {
         navigate(result.redirectTo || '/dashboard', { replace: true });
       }
@@ -193,7 +197,7 @@ const LoginPage = () => {
               <Sparkles className="w-4 h-4 text-sky-400 shrink-0" />
               <div>
                 <p className="text-xs font-bold text-sky-200">Default Demo Admin</p>
-                <p className="text-[11px] text-sky-400/80">admin@stackpulse.com • admin123</p>
+                <p className="text-[11px] text-sky-400/80">admin@sahajo.com • admin123</p>
               </div>
             </div>
             <button

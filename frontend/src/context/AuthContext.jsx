@@ -189,12 +189,21 @@ export const AuthProvider = ({ children }) => {
     setLoading(true);
     const cleanEmail = normalizeEmail(email);
 
-    // Reject legacy manufacturer domain immediately
+    // Reject retired legacy domains immediately
     if (cleanEmail === 'admin@manufacturer.com' || cleanEmail.endsWith('@manufacturer.com')) {
       setLoading(false);
       return {
         success: false,
-        message: 'The manufacturer account has been removed. Please log in with admin@stackpulse.com (or username "admin").',
+        message: 'The manufacturer account has been removed. Please log in with admin@sahajo.com (or username "admin").',
+      };
+    }
+
+    if (cleanEmail.endsWith('@stackpulse.com')) {
+      setLoading(false);
+      return {
+        success: false,
+        code: 'LEGACY_DOMAIN_RETIRED',
+        message: 'The @stackpulse.com domain has been retired. Please log in with your @sahajo.com account.',
       };
     }
 
@@ -242,11 +251,11 @@ export const AuthProvider = ({ children }) => {
     } catch (err) {
       console.warn('[Login]: Network/Server error, attempting offline admin check:', err.message);
       // Fail-safe client offline check ONLY for Sahajo admin / superadmin and ONLY on network connection failure
-      if (!err.response && (cleanEmail === 'superadmin@stackpulse.com' || cleanEmail === 'superadmin@sahajo.com') && password === 'superadmin123') {
+      if (!err.response && cleanEmail === 'superadmin@sahajo.com' && password === 'superadmin123') {
         const fallbackSuper = {
           id: 'usr_super_admin',
           name: 'Founder & Super Admin',
-          email: 'superadmin@stackpulse.com',
+          email: 'superadmin@sahajo.com',
           role: 'super_admin',
           tenant_id: null,
           companyName: 'Sahajo SaaS HQ',
@@ -260,14 +269,14 @@ export const AuthProvider = ({ children }) => {
         setLoading(false);
         return { success: true, user: fallbackSuper, redirectTo: '/super-admin' };
       }
-      if (!err.response && (cleanEmail === 'admin@stackpulse.com' || cleanEmail === 'admin@sahajo.com') && password === 'admin123') {
+      if (!err.response && cleanEmail === 'admin@sahajo.com' && password === 'admin123') {
         const fallbackUser = {
           id: 'usr_admin_default',
-          name: 'StackPulse Administrator',
-          email: 'admin@stackpulse.com',
+          name: 'Sahajo Administrator',
+          email: 'admin@sahajo.com',
           role: 'tenant_admin',
           tenant_id: 'ten_default_001',
-          companyName: 'StackPulse Enterprise',
+          companyName: 'Sahajo Enterprise',
           subscriptionAllowed: true,
           subscriptionStatus: 'active',
         };
@@ -392,7 +401,15 @@ export const AuthProvider = ({ children }) => {
       setLoading(false);
       return {
         success: false,
-        message: 'The manufacturer account has been removed. Please reset password using admin@stackpulse.com (or username "admin").',
+        message: 'The manufacturer account has been removed. Please reset password using admin@sahajo.com (or username "admin").',
+      };
+    }
+
+    if (cleanEmail.endsWith('@stackpulse.com')) {
+      setLoading(false);
+      return {
+        success: false,
+        message: 'The @stackpulse.com domain has been retired. Please reset password using your @sahajo.com account.',
       };
     }
 
