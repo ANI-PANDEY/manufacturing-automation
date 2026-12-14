@@ -1,12 +1,10 @@
+const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
-const mongoose = require('mongoose');
-const connectDB = require('./config/db');
-const { tenantAutoStampPlugin } = require('./utils/tenantContext');
-
-// Register global multi-tenant auto-stamp plugin before models are loaded
-mongoose.plugin(tenantAutoStampPlugin);
+const { basePrisma, checkPostgresHealth, disconnectPostgres } = require('./config/db');
+const { ensureDefaultAdmin } = require('./controllers/authController');
+const { startRenewalCron } = require('./services/renewalEngine');
 
 dotenv.config();
 
@@ -19,34 +17,100 @@ app.use(express.urlencoded({ extended: true }));
 
 // Root test route
 app.get('/', (req, res) => {
-  res.json({ message: "Backend is running successfully!" });
+  res.json({ message: 'Backend is running successfully!' });
 });
 
-// Connect Database & Ensure Initial Data
-const seedData = require('./seed.js');
-const { ensureDefaultAdmin } = require('./controllers/authController');
-const migrateToMultiTenant = require('./migrateToMultiTenant');
-const { startRenewalCron } = require('./services/renewalEngine');
+const ensureDefaultPlansAndSuperAdmin = async () => {
+  const defaultPlans = [
+    {
+      name: 'Starter',
+      price: 1999,
+      billing_cycle: 'monthly',
+      max_users: 5,
+      features: [
+        'Inventory & Raw Materials',
+        'Dispatch Invoices',
+        'Party Ledger (Bahi-Khata)',
+        'Up to 5 Staff Users',
+      ],
+      is_active: true,
+    },
+    {
+      name: 'Growth',
+      price: 4999,
+      billing_cycle: 'monthly',
+      max_users: 20,
+      features: [
+        'Everything in Starter',
+        'Historical Bill Migration',
+        'PDF & Excel Exports',
+        'WhatsApp Billing Alerts',
+        'Up to 20 Staff Users',
+      ],
+      is_active: true,
+    },
+    {
+      name: 'Enterprise',
+      price: 9999,
+      billing_cycle: 'monthly',
+      max_users: 100,
+      features: [
+        'Unlimited Parties & Invoices',
+        'Multi-Branch Support',
+        'Priority Dedicated Support',
+        'Custom ERP Integrations',
+      ],
+      is_active: true,
+    },
+  ];
 
-connectDB().then(async () => {
-  try {
-    const Party = require('./models/Party');
-    const partyCount = await Party.countDocuments();
-    if (partyCount === 0) {
-      console.log('[Database Seed]: Seeding initial manufacturing ERP data...');
-      await seedData();
+  for (const plan of defaultPlans) {
+    const existing = await basePrisma.plan.findUnique({ where: { name: plan.name } });
+    if (!existing) {
+      await basePrisma.plan.create({ data: plan });
     }
-    // Ensure default admin user is seeded once DB is ready
+  }
+
+  const existingSuperAdmin = await basePrisma.user.findUnique({
+    where: { email: 'superadmin@sahajo.com' },
+  });
+  if (!existingSuperAdmin) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = (val) => crypto.pbkdf2Sync(val, salt, 1000, 64, 'sha512').toString('hex');
+    await basePrisma.user.create({
+      data: {
+        name: 'Founder & Super Admin',
+        email: 'superadmin@sahajo.com',
+        passwordHash: hash('superadmin123'),
+        salt,
+        securityCodeHash: hash('1234'),
+        role: 'super_admin',
+        tenant_id: null,
+        companyName: 'Sahajo SaaS HQ',
+      },
+    });
+    console.log('[Auth]: Default Super Admin created in PostgreSQL -> superadmin@sahajo.com');
+  }
+};
+
+const initializePostgres = async () => {
+  try {
+    const health = await checkPostgresHealth();
+    if (!health.connected) {
+      console.error('[PostgreSQL Error]: Could not connect to PostgreSQL:', health.error);
+      return;
+    }
+    console.log('[PostgreSQL Connected]: Prisma Client verified via SELECT 1');
+
+    await ensureDefaultPlansAndSuperAdmin();
     await ensureDefaultAdmin();
-    // Run safe multi-tenant SaaS migration & seed plans + super_admin
-    await migrateToMultiTenant();
-    // Start daily automated renewal status engine
     startRenewalCron();
   } catch (err) {
-    console.warn('[Database Seed Warning]:', err.message);
+    console.warn('[PostgreSQL Bootstrap Warning]:', err.message);
   }
-});
+};
 
+initializePostgres();
 
 // Middleware to enforce user authentication & multi-tenant data isolation
 const { protect, verifySuperAdmin } = require('./middleware/authMiddleware');
@@ -65,18 +129,11 @@ app.use('/api/historical-bills', protect, require('./routes/historicalBillRoutes
 
 // Health check
 app.get('/api/health', async (req, res) => {
-  const { checkPostgresHealth } = connectDB;
   const pgHealth = await checkPostgresHealth();
   res.status(pgHealth.connected ? 200 : 503).json({
     status: pgHealth.connected ? 'OK' : 'DEGRADED',
     service: 'Manufacturing ERP API',
-    database: {
-      connected: pgHealth.connected,
-      engine: pgHealth.engine,
-      orm: pgHealth.orm,
-      type: 'PostgreSQL (Prisma)',
-      ...(pgHealth.error ? { error: pgHealth.error } : {}),
-    },
+    database: pgHealth,
     timestamp: new Date().toISOString(),
   });
 });
@@ -109,6 +166,15 @@ const startServer = (port) => {
   });
 };
 
+process.on('SIGINT', async () => {
+  await disconnectPostgres();
+  process.exit(0);
+});
+
+process.on('SIGTERM', async () => {
+  await disconnectPostgres();
+  process.exit(0);
+});
+
 const PORT = process.env.PORT || 5000;
 startServer(PORT);
-
