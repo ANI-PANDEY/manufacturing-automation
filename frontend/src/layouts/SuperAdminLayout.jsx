@@ -46,9 +46,11 @@ const SuperAdminLayout = ({ darkMode, toggleTheme }) => {
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 flex items-center justify-center shadow-md shadow-indigo-500/30">
-            <ShieldCheck className="w-5 h-5 text-white" />
-          </div>
+          <img
+            src="/sahajo-icon.png"
+            alt="Sahajo"
+            className="w-9 h-9 rounded-xl object-cover shadow-md shadow-indigo-500/30 border border-slate-700/60 shrink-0"
+          />
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-black text-sm sm:text-base tracking-tight">Sahajo SaaS Control</span>

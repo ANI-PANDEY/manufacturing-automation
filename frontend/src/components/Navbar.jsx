@@ -106,10 +106,12 @@ const Navbar = ({
                 <Menu className="w-5 h-5" />
               </button>
 
-              {/* Logo Factory Icon */}
-              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/25 shrink-0 font-black">
-                <Factory className="w-4 h-4 text-white" />
-              </div>
+              {/* Sahajo Brand Logo */}
+              <img
+                src="/sahajo-icon.png"
+                alt="Sahajo"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover shadow-md shadow-indigo-500/20 shrink-0 border border-slate-200/40 dark:border-slate-700/60"
+              />
 
               <div className="flex items-center space-x-1.5 sm:space-x-2">
                 {/* Brand Name - Hidden on extra-small mobile, shown on >= sm */}

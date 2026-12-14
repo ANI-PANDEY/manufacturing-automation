@@ -168,9 +168,11 @@ const LoginPage = () => {
       <div className="w-full max-w-md bg-slate-900/90 backdrop-blur-xl border border-slate-800 rounded-3xl shadow-2xl overflow-hidden z-10 p-6 sm:p-8">
         {/* Header Branding */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-tr from-sky-500 via-indigo-500 to-cyan-400 shadow-lg shadow-sky-500/25 mb-3">
-            <Factory className="w-6 h-6 text-white" />
-          </div>
+          <img
+            src="/sahajo-icon.png"
+            alt="Sahajo Logo"
+            className="w-14 h-14 rounded-2xl object-cover shadow-lg shadow-sky-500/25 mx-auto mb-3 border border-slate-700/60"
+          />
           <h1 className="text-xl font-black tracking-tight text-white flex items-center justify-center gap-2">
             <span>Sahajo</span>
             <span className="bg-sky-500/10 text-sky-400 border border-sky-500/30 text-[10px] uppercase font-bold px-2 py-0.5 rounded-full">
