@@ -110,7 +110,7 @@ const protect = async (req, res, next) => {
 
     const isDemoAdmin =
       !req.isImpersonating &&
-      (decoded.email === 'admin@stackpulse.com' ||
+      (decoded.email === 'admin@sahajo.com' ||
       decoded.id === 'usr_admin_default');
     req.isDemoAdmin = isDemoAdmin;
 

@@ -65,12 +65,27 @@ const getActor = (req) => ({
   memberId: req.headers['x-staff-id'] || null,
 });
 
+const resolveOrgId = async (req) => {
+  if (req.tenantId) return req.tenantId;
+  if (isDbReady()) {
+    if (req.userId && mongoose.Types.ObjectId.isValid(req.userId)) {
+      const dbUser = await User.findById(req.userId).select('tenant_id').lean();
+      if (dbUser?.tenant_id) return String(dbUser.tenant_id);
+    }
+    const defaultTenant =
+      (await Tenant.findOne({ email: 'admin@sahajo.com' }).select('_id').lean()) ||
+      (await Tenant.findOne({}).select('_id').lean());
+    if (defaultTenant?._id) return String(defaultTenant._id);
+  }
+  return 'ten_default_001';
+};
+
 // ============================================================================
 // STAGE 3: TEAM & STAFF RBAC + 4-DIGIT PIN QUICK SWITCH
 // ============================================================================
 exports.getMembers = async (req, res) => {
   try {
-    const orgId = req.tenantId;
+    const orgId = await resolveOrgId(req);
     let members = [];
     let seatLimit = 5;
 
@@ -121,7 +136,7 @@ exports.getMembers = async (req, res) => {
 
 exports.addMember = async (req, res) => {
   try {
-    const orgId = req.tenantId;
+    const orgId = await resolveOrgId(req);
     const { full_name, email = '', phone = '', password = '', role = 'staff', custom_permissions, quick_pin } = req.body;
     if (!full_name || !full_name.trim()) {
       return res.status(400).json({ success: false, message: 'Staff full name is required.' });
@@ -133,6 +148,12 @@ exports.addMember = async (req, res) => {
     let cleanEmail = String(email || '').toLowerCase().trim();
     if (cleanEmail && !cleanEmail.includes('@')) {
       cleanEmail = `${cleanEmail}@sahajo.com`;
+    }
+    if (cleanEmail.endsWith('@stackpulse.com')) {
+      return res.status(400).json({
+        success: false,
+        message: 'The @stackpulse.com domain has been retired. Please use @sahajo.com or a username.',
+      });
     }
     if (cleanEmail && (!password || String(password).length < 4)) {
       return res.status(400).json({
@@ -180,18 +201,25 @@ exports.addMember = async (req, res) => {
         createdUserId = newUser._id;
       }
 
-      created = await OrgMember.create({
-        tenant_id: orgId,
-        user_id: createdUserId,
-        full_name: full_name.trim(),
-        email: cleanEmail,
-        phone: phone.trim(),
-        role,
-        custom_permissions: perms,
-        quick_pin_hash: quick_pin ? hashPin(quick_pin) : '',
-        is_active: true,
-      });
-      created = created.toObject();
+      try {
+        created = await OrgMember.create({
+          tenant_id: orgId,
+          user_id: createdUserId,
+          full_name: full_name.trim(),
+          email: cleanEmail,
+          phone: phone.trim(),
+          role,
+          custom_permissions: perms,
+          quick_pin_hash: quick_pin ? hashPin(quick_pin) : '',
+          is_active: true,
+        });
+        created = created.toObject();
+      } catch (memberErr) {
+        if (createdUserId) {
+          await User.deleteOne({ _id: createdUserId }).catch(() => {});
+        }
+        throw memberErr;
+      }
     } else {
       store.users = store.users || [];
       if (cleanEmail) {

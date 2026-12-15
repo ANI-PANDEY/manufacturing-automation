@@ -406,7 +406,7 @@ const TeamSettingsPage = ({ onOpenPinModal }) => {
                         required
                         value={form.email}
                         onChange={(e) => setForm({ ...form, email: e.target.value })}
-                        placeholder="murari@company.com"
+                        placeholder="murari or murari@sahajo.com"
                         className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
                       />
                     </div>

@@ -226,7 +226,7 @@ class InMemoryStore {
         tenant_id: 'ten_default_001',
         user_id: 'usr_admin_default',
         full_name: 'Sahajo Administrator',
-        email: 'admin@stackpulse.com',
+        email: 'admin@sahajo.com',
         phone: '+91 98201 12345',
         role: 'owner',
         custom_permissions: {
@@ -306,9 +306,9 @@ class InMemoryStore {
     this.tenants = [
       {
         _id: defaultTenantId,
-        company_name: 'StackPulse Enterprise',
-        owner_name: 'StackPulse Administrator',
-        email: 'admin@stackpulse.com',
+        company_name: 'Sahajo Enterprise',
+        owner_name: 'Sahajo Administrator',
+        email: 'admin@sahajo.com',
         phone: '+91 98201 12345',
         gst_number: '27AAACS1234A1Z5',
         city_state: 'Mumbai, Maharashtra',
