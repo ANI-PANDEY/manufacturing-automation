@@ -1,40 +1,29 @@
 const crypto = require('crypto');
-const mongoose = require('mongoose');
-const Tenant = require('../models/Tenant');
-const Plan = require('../models/Plan');
-const Subscription = require('../models/Subscription');
-const AdminAuditLog = require('../models/AdminAuditLog');
-const User = require('../models/User');
-const store = require('../utils/inMemoryStore');
+const { basePrisma } = require('../config/db');
+const {
+  isValidUuid,
+  mapRecord,
+  toNumber,
+  toDbSubscriptionPaymentMode,
+} = require('../utils/prismaHelpers');
 const { evaluateSubscriptions } = require('../services/renewalEngine');
-const migrateToMultiTenant = require('../migrateToMultiTenant');
 
 const hashPassword = (password, salt) =>
   crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex');
 const generateSalt = () => crypto.randomBytes(16).toString('hex');
 
-const isDbReady = () => mongoose.connection && mongoose.connection.readyState === 1;
-
-const writeAuditLog = async ({ admin, tenantId, action, details }) => {
-  const entry = {
-    admin_id: admin?.id && mongoose.Types.ObjectId.isValid(admin.id) ? admin.id : undefined,
-    admin_email: admin?.email || 'superadmin@stackpulse.com',
-    tenant_id: tenantId && mongoose.Types.ObjectId.isValid(tenantId) ? tenantId : undefined,
-    action,
-    details: details || {},
-    timestamp: new Date(),
-  };
-
-  if (isDbReady()) {
-    await AdminAuditLog.create(entry);
-  } else {
-    store.adminAuditLogs = store.adminAuditLogs || [];
-    store.adminAuditLogs.unshift({
-      _id: `log_${Date.now()}`,
-      ...entry,
-      tenant_id: tenantId ? String(tenantId) : null,
-    });
-  }
+const writeAuditLog = async ({ admin, tenantId, action, details, tx = null }) => {
+  const client = tx || basePrisma;
+  await client.adminAuditLog.create({
+    data: {
+      admin_id: admin?.id && isValidUuid(String(admin.id)) ? String(admin.id) : null,
+      admin_email: admin?.email || 'superadmin@sahajo.com',
+      tenant_id: tenantId && isValidUuid(String(tenantId)) ? String(tenantId) : null,
+      action,
+      details: details || {},
+      timestamp: new Date(),
+    },
+  });
 };
 
 /**
@@ -44,43 +33,39 @@ const buildEnrichedTenants = async () => {
   const now = new Date();
   const msPerDay = 86400000;
 
-  let tenants = [];
-  let subs = [];
-  let plans = [];
-  let users = [];
+  const [rawTenants, rawSubs, rawPlans, rawUsers] = await Promise.all([
+    basePrisma.tenant.findMany({ orderBy: { created_at: 'desc' } }),
+    basePrisma.subscription.findMany({ orderBy: { renewal_date: 'desc' } }),
+    basePrisma.plan.findMany(),
+    basePrisma.user.findMany({
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        tenant_id: true,
+        companyName: true,
+        createdAt: true,
+      },
+    }),
+  ]);
 
-  if (isDbReady()) {
-    // Ensure any un-migrated legacy/existing users get their own Tenant & Subscription
-    const unmigratedCount = await User.countDocuments({
-      role: { $ne: 'super_admin' },
-      $or: [{ tenant_id: null }, { tenant_id: { $exists: false } }],
-    });
-    if (unmigratedCount > 0) {
-      await migrateToMultiTenant();
-    }
+  const tenants = mapRecord(rawTenants);
+  const subs = mapRecord(rawSubs);
+  const plans = mapRecord(rawPlans);
+  const users = mapRecord(rawUsers);
 
-    [tenants, subs, plans, users] = await Promise.all([
-      Tenant.find({}).sort({ created_at: -1 }).lean(),
-      Subscription.find({}).sort({ renewal_date: -1 }).lean(),
-      Plan.find({}).lean(),
-      User.find({}, 'name email role tenant_id companyName createdAt').lean(),
-    ]);
-  } else {
-    tenants = [...(store.tenants || [])].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-    subs = [...(store.subscriptions || [])].sort((a, b) => new Date(b.renewal_date) - new Date(a.renewal_date));
-    plans = [...(store.plans || [])];
-    users = [...(store.users || [])];
-  }
-
-  const planMap = new Map(plans.map((p) => [String(p._id), p]));
+  const planMap = new Map(plans.map((p) => [String(p.id), p]));
 
   const enriched = tenants.map((t) => {
-    const tenantSubs = subs.filter((s) => String(s.tenant_id) === String(t._id));
+    const tenantSubs = subs.filter((s) => String(s.tenant_id) === String(t.id));
     const latestSub = tenantSubs[0] || null;
     const plan = latestSub ? planMap.get(String(latestSub.plan_id)) || null : null;
     const primaryUser =
-      users.find((u) => String(u.tenant_id) === String(t._id) && u.role === 'tenant_admin') ||
-      users.find((u) => String(u.tenant_id) === String(t._id)) ||
+      users.find(
+        (u) => String(u.tenant_id) === String(t.id) && (u.role === 'tenant_admin' || u.role === 'ADMIN')
+      ) ||
+      users.find((u) => String(u.tenant_id) === String(t.id)) ||
       users.find((u) => u.email && t.email && u.email.toLowerCase() === t.email.toLowerCase()) ||
       null;
 
@@ -89,7 +74,7 @@ const buildEnrichedTenants = async () => {
       daysRemaining = Math.ceil((new Date(latestSub.renewal_date).getTime() - now.getTime()) / msPerDay);
     }
 
-    const totalRevenueFromTenant = tenantSubs.reduce((sum, s) => sum + (Number(s.amount_paid) || 0), 0);
+    const totalRevenueFromTenant = tenantSubs.reduce((sum, s) => sum + toNumber(s.amount_paid), 0);
 
     return {
       ...t,
@@ -128,13 +113,13 @@ exports.getOverview = async (req, res) => {
     const expiredCount = enriched.filter((t) => t.status === 'expired').length;
     const suspendedCount = enriched.filter((t) => t.status === 'suspended').length;
 
-    const totalRevenue = subs.reduce((sum, s) => sum + (Number(s.amount_paid) || 0), 0);
+    const totalRevenue = subs.reduce((sum, s) => sum + toNumber(s.amount_paid), 0);
 
     // Monthly Recurring Revenue (MRR) from active / expiring_soon paid plans
     const mrr = enriched
       .filter((t) => (t.status === 'active' || t.status === 'expiring_soon') && t.plan)
       .reduce((sum, t) => {
-        const price = Number(t.plan.price) || 0;
+        const price = toNumber(t.plan.price);
         if (t.plan.billing_cycle === 'yearly') return sum + Math.round(price / 12);
         if (t.plan.billing_cycle === 'quarterly') return sum + Math.round(price / 3);
         return sum + price;
@@ -175,7 +160,7 @@ exports.getTenants = async (req, res) => {
     }
 
     if (planId && planId !== 'all') {
-      filtered = filtered.filter((t) => t.plan && String(t.plan._id) === String(planId));
+      filtered = filtered.filter((t) => t.plan && String(t.plan._id || t.plan.id) === String(planId));
     }
 
     if (search && search.trim()) {
@@ -226,129 +211,89 @@ exports.createTenant = async (req, res) => {
     }
 
     const cleanEmail = String(email).toLowerCase().trim();
+    const existingUser = await basePrisma.user.findUnique({ where: { email: cleanEmail } });
+    if (existingUser) {
+      return res.status(400).json({
+        success: false,
+        message: `A user with email ${cleanEmail} already exists.`,
+      });
+    }
+
     const salt = generateSalt();
     const passwordHash = hashPassword(password, salt);
     const securityCodeHash = hashPassword('1234', salt);
 
     const startDate = new Date();
     const renewalDate = new Date(startDate.getTime() + (Number(duration_days) || 30) * 86400000);
+    const dbPaymentMode = toDbSubscriptionPaymentMode(payment_mode);
 
-    let tenant = null;
-    let subscription = null;
-
-    if (isDbReady()) {
-      const existingUser = await User.findOne({ email: cleanEmail });
-      if (existingUser) {
-        return res.status(400).json({
-          success: false,
-          message: `A user with email ${cleanEmail} already exists.`,
-        });
+    const { tenant, subscription } = await basePrisma.$transaction(async (tx) => {
+      let selectedPlan = plan_id && isValidUuid(String(plan_id))
+        ? await tx.plan.findUnique({ where: { id: String(plan_id) } })
+        : null;
+      if (!selectedPlan) {
+        selectedPlan = await tx.plan.findFirst();
       }
 
-      let selectedPlan = plan_id ? await Plan.findById(plan_id) : null;
-      if (!selectedPlan) selectedPlan = await Plan.findOne({});
-
-      tenant = await Tenant.create({
-        company_name: company_name.trim(),
-        owner_name: owner_name.trim(),
-        email: cleanEmail,
-        phone: phone.trim(),
-        gst_number: gst_number.trim(),
-        city_state: city_state.trim(),
-        status,
+      const createdTenant = await tx.tenant.create({
+        data: {
+          company_name: company_name.trim(),
+          owner_name: owner_name.trim(),
+          email: cleanEmail,
+          phone: phone.trim(),
+          gst_number: gst_number.trim(),
+          city_state: city_state.trim(),
+          status,
+        },
       });
 
-      await User.create({
-        name: owner_name.trim(),
-        email: cleanEmail,
-        passwordHash,
-        salt,
-        securityCodeHash,
-        role: 'tenant_admin',
-        tenant_id: tenant._id,
-        companyName: company_name.trim(),
+      await tx.user.create({
+        data: {
+          name: owner_name.trim(),
+          email: cleanEmail,
+          passwordHash,
+          salt,
+          securityCodeHash,
+          role: 'tenant_admin',
+          tenant_id: createdTenant.id,
+          companyName: company_name.trim(),
+        },
       });
 
+      let createdSub = null;
       if (selectedPlan) {
-        subscription = await Subscription.create({
-          tenant_id: tenant._id,
-          plan_id: selectedPlan._id,
-          amount_paid: Number(amount_paid) || 0,
-          start_date: startDate,
-          renewal_date: renewalDate,
-          grace_period_days: 3,
-          payment_status: Number(amount_paid) > 0 ? 'paid' : status === 'trial' ? 'pending' : 'paid',
-          payment_mode,
-          transaction_ref,
-          notes,
-        });
-      }
-    } else {
-      store.users = store.users || [];
-      if (store.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
-        return res.status(400).json({
-          success: false,
-          message: `A user with email ${cleanEmail} already exists.`,
+        createdSub = await tx.subscription.create({
+          data: {
+            tenant_id: createdTenant.id,
+            plan_id: selectedPlan.id,
+            amount_paid: Number(amount_paid) || 0,
+            start_date: startDate,
+            renewal_date: renewalDate,
+            grace_period_days: 3,
+            payment_status: Number(amount_paid) > 0 ? 'paid' : status === 'trial' ? 'pending' : 'paid',
+            payment_mode: dbPaymentMode,
+            transaction_ref,
+            notes,
+          },
         });
       }
 
-      const tenantId = `ten_${Date.now()}`;
-      tenant = {
-        _id: tenantId,
-        company_name: company_name.trim(),
-        owner_name: owner_name.trim(),
-        email: cleanEmail,
-        phone: phone.trim(),
-        gst_number: gst_number.trim(),
-        city_state: city_state.trim(),
-        status,
-        created_at: startDate,
-      };
-      store.tenants.unshift(tenant);
-
-      store.users.push({
-        _id: `usr_${Date.now()}`,
-        name: owner_name.trim(),
-        email: cleanEmail,
-        passwordHash,
-        salt,
-        securityCodeHash,
-        role: 'tenant_admin',
-        tenant_id: tenantId,
-        companyName: company_name.trim(),
+      await writeAuditLog({
+        admin: req.user,
+        tenantId: createdTenant.id,
+        action: 'TENANT_CREATED',
+        details: { company_name: createdTenant.company_name, email: cleanEmail, status, duration_days },
+        tx,
       });
 
-      const selectedPlan = (store.plans || []).find((p) => String(p._id) === String(plan_id)) || (store.plans || [])[0];
-      if (selectedPlan) {
-        subscription = {
-          _id: `sub_${Date.now()}`,
-          tenant_id: tenantId,
-          plan_id: selectedPlan._id,
-          amount_paid: Number(amount_paid) || 0,
-          start_date: startDate,
-          renewal_date: renewalDate,
-          grace_period_days: 3,
-          payment_status: Number(amount_paid) > 0 ? 'paid' : 'pending',
-          payment_mode,
-          transaction_ref,
-          notes,
-        };
-        store.subscriptions.unshift(subscription);
-      }
-    }
-
-    await writeAuditLog({
-      admin: req.user,
-      tenantId: tenant._id,
-      action: 'TENANT_CREATED',
-      details: { company_name: tenant.company_name, email: cleanEmail, status, duration_days },
+      return { tenant: createdTenant, subscription: createdSub };
     });
 
     return res.status(201).json({
       success: true,
       message: `${tenant.company_name} onboarded successfully!`,
-      tenant,
-      subscription,
+      tenant: mapRecord(tenant),
+      subscription: subscription ? mapRecord(subscription) : null,
     });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
@@ -362,6 +307,10 @@ exports.createTenant = async (req, res) => {
 exports.updateTenantPlanAndRenewal = async (req, res) => {
   try {
     const { id } = req.params;
+    if (!isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Tenant not found' });
+    }
+
     const {
       plan_id,
       amount_paid = 0,
@@ -374,22 +323,23 @@ exports.updateTenantPlanAndRenewal = async (req, res) => {
     } = req.body;
 
     const now = new Date();
-    let newRenewalDate = renewal_date ? new Date(renewal_date) : null;
+    const dbPaymentMode = toDbSubscriptionPaymentMode(payment_mode);
 
-    if (!newRenewalDate && extend_days) {
-      newRenewalDate = new Date(now.getTime() + Number(extend_days) * 86400000);
-    }
+    const result = await basePrisma.$transaction(async (tx) => {
+      const tenant = await tx.tenant.findUnique({ where: { id } });
+      if (!tenant) return null;
 
-    if (isDbReady()) {
-      const tenant = await Tenant.findById(id);
-      if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
+      const latestSub = await tx.subscription.findFirst({
+        where: { tenant_id: tenant.id },
+        orderBy: { renewal_date: 'desc' },
+      });
 
-      const latestSub = await Subscription.findOne({ tenant_id: tenant._id }).sort({ renewal_date: -1 });
       const baseDate =
         latestSub && latestSub.renewal_date && new Date(latestSub.renewal_date) > now
           ? new Date(latestSub.renewal_date)
           : now;
 
+      let newRenewalDate = renewal_date ? new Date(renewal_date) : null;
       if (!renewal_date && extend_days) {
         newRenewalDate = new Date(baseDate.getTime() + Number(extend_days) * 86400000);
       } else if (!newRenewalDate) {
@@ -397,29 +347,41 @@ exports.updateTenantPlanAndRenewal = async (req, res) => {
       }
 
       const targetPlanId = plan_id || (latestSub ? latestSub.plan_id : null);
-      const plan = targetPlanId ? await Plan.findById(targetPlanId) : await Plan.findOne({});
+      const plan =
+        targetPlanId && isValidUuid(String(targetPlanId))
+          ? await tx.plan.findUnique({ where: { id: String(targetPlanId) } })
+          : await tx.plan.findFirst();
 
-      const newSub = await Subscription.create({
-        tenant_id: tenant._id,
-        plan_id: plan._id,
-        amount_paid: Number(amount_paid) || 0,
-        start_date: now,
-        renewal_date: newRenewalDate,
-        grace_period_days: Number(grace_period_days) || 3,
-        payment_status: 'paid',
-        payment_mode,
-        transaction_ref,
-        notes,
+      if (!plan) {
+        throw new Error('No subscription plan found');
+      }
+
+      const newSub = await tx.subscription.create({
+        data: {
+          tenant_id: tenant.id,
+          plan_id: plan.id,
+          amount_paid: Number(amount_paid) || 0,
+          start_date: now,
+          renewal_date: newRenewalDate,
+          grace_period_days: Number(grace_period_days) || 3,
+          payment_status: 'paid',
+          payment_mode: dbPaymentMode,
+          transaction_ref,
+          notes,
+        },
       });
 
       const daysLeft = Math.ceil((newRenewalDate.getTime() - now.getTime()) / 86400000);
-      tenant.status = daysLeft <= 7 && daysLeft >= 0 ? 'expiring_soon' : 'active';
-      await tenant.save();
+      const nextStatus = daysLeft <= 7 && daysLeft >= 0 ? 'expiring_soon' : 'active';
+      const updatedTenant = await tx.tenant.update({
+        where: { id: tenant.id },
+        data: { status: nextStatus },
+      });
 
-      const actionType = latestSub && String(latestSub.plan_id) !== String(plan._id) ? 'PLAN_CHANGED' : 'RENEWAL_EXTENDED';
+      const actionType = latestSub && String(latestSub.plan_id) !== String(plan.id) ? 'PLAN_CHANGED' : 'RENEWAL_EXTENDED';
       await writeAuditLog({
         admin: req.user,
-        tenantId: tenant._id,
+        tenantId: tenant.id,
         action: actionType,
         details: {
           plan: plan.name,
@@ -428,57 +390,22 @@ exports.updateTenantPlanAndRenewal = async (req, res) => {
           renewal_date: newRenewalDate,
           transaction_ref,
         },
+        tx,
       });
 
-      return res.json({ success: true, message: 'Plan & renewal updated successfully', tenant, subscription: newSub });
-    } else {
-      const tenant = (store.tenants || []).find((t) => String(t._id) === String(id));
-      if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
+      return { tenant: updatedTenant, subscription: newSub };
+    });
 
-      const subs = (store.subscriptions || [])
-        .filter((s) => String(s.tenant_id) === String(id))
-        .sort((a, b) => new Date(b.renewal_date) - new Date(a.renewal_date));
-      const latestSub = subs[0];
-      const baseDate =
-        latestSub && latestSub.renewal_date && new Date(latestSub.renewal_date) > now
-          ? new Date(latestSub.renewal_date)
-          : now;
-
-      if (!renewal_date && extend_days) {
-        newRenewalDate = new Date(baseDate.getTime() + Number(extend_days) * 86400000);
-      } else if (!newRenewalDate) {
-        newRenewalDate = new Date(baseDate.getTime() + 30 * 86400000);
-      }
-
-      const plan =
-        (store.plans || []).find((p) => String(p._id) === String(plan_id || latestSub?.plan_id)) || store.plans[0];
-
-      const newSub = {
-        _id: `sub_${Date.now()}`,
-        tenant_id: tenant._id,
-        plan_id: plan._id,
-        amount_paid: Number(amount_paid) || 0,
-        start_date: now,
-        renewal_date: newRenewalDate,
-        grace_period_days: Number(grace_period_days) || 3,
-        payment_status: 'paid',
-        payment_mode,
-        transaction_ref,
-        notes,
-      };
-      store.subscriptions.unshift(newSub);
-      const daysLeft = Math.ceil((newRenewalDate.getTime() - now.getTime()) / 86400000);
-      tenant.status = daysLeft <= 7 && daysLeft >= 0 ? 'expiring_soon' : 'active';
-
-      await writeAuditLog({
-        admin: req.user,
-        tenantId: tenant._id,
-        action: latestSub && String(latestSub.plan_id) !== String(plan._id) ? 'PLAN_CHANGED' : 'RENEWAL_EXTENDED',
-        details: { plan: plan.name, amount_paid: Number(amount_paid) || 0, renewal_date: newRenewalDate },
-      });
-
-      return res.json({ success: true, message: 'Plan & renewal updated successfully', tenant, subscription: newSub });
+    if (!result) {
+      return res.status(404).json({ success: false, message: 'Tenant not found' });
     }
+
+    return res.json({
+      success: true,
+      message: 'Plan & renewal updated successfully',
+      tenant: mapRecord(result.tenant),
+      subscription: mapRecord(result.subscription),
+    });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -497,31 +424,40 @@ exports.updateTenantStatus = async (req, res) => {
     if (!allowedStatuses.includes(status)) {
       return res.status(400).json({ success: false, message: 'Invalid tenant status' });
     }
-
-    let tenant = null;
-    let prevStatus = null;
-
-    if (isDbReady()) {
-      tenant = await Tenant.findById(id);
-      if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
-      prevStatus = tenant.status;
-      tenant.status = status;
-      await tenant.save();
-    } else {
-      tenant = (store.tenants || []).find((t) => String(t._id) === String(id));
-      if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
-      prevStatus = tenant.status;
-      tenant.status = status;
+    if (!isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Tenant not found' });
     }
 
-    await writeAuditLog({
-      admin: req.user,
-      tenantId: tenant._id,
-      action: 'STATUS_CHANGED',
-      details: { from: prevStatus, to: status, company_name: tenant.company_name },
+    const updatedTenant = await basePrisma.$transaction(async (tx) => {
+      const existing = await tx.tenant.findUnique({ where: { id } });
+      if (!existing) return null;
+
+      const prevStatus = existing.status;
+      const tenant = await tx.tenant.update({
+        where: { id },
+        data: { status },
+      });
+
+      await writeAuditLog({
+        admin: req.user,
+        tenantId: tenant.id,
+        action: 'STATUS_CHANGED',
+        details: { from: prevStatus, to: status, company_name: tenant.company_name },
+        tx,
+      });
+
+      return tenant;
     });
 
-    return res.json({ success: true, message: `Account status changed to ${status}`, tenant });
+    if (!updatedTenant) {
+      return res.status(404).json({ success: false, message: 'Tenant not found' });
+    }
+
+    return res.json({
+      success: true,
+      message: `Account status changed to ${status}`,
+      tenant: mapRecord(updatedTenant),
+    });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -533,24 +469,21 @@ exports.updateTenantStatus = async (req, res) => {
 exports.impersonateTenant = async (req, res) => {
   try {
     const { id } = req.params;
-    let tenant = null;
-
-    if (isDbReady()) {
-      tenant = await Tenant.findById(id).lean();
-    } else {
-      tenant = (store.tenants || []).find((t) => String(t._id) === String(id));
+    if (!isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Tenant not found' });
     }
 
+    const tenant = await basePrisma.tenant.findUnique({ where: { id } });
     if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
 
     await writeAuditLog({
       admin: req.user,
-      tenantId: tenant._id,
+      tenantId: tenant.id,
       action: 'IMPERSONATED',
       details: { company_name: tenant.company_name },
     });
 
-    return res.json({ success: true, tenant });
+    return res.json({ success: true, tenant: mapRecord(tenant) });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -562,15 +495,17 @@ exports.impersonateTenant = async (req, res) => {
 exports.getTenantAuditLogs = async (req, res) => {
   try {
     const { id } = req.params;
-    let logs = [];
-
-    if (isDbReady()) {
-      logs = await AdminAuditLog.find({ tenant_id: id }).sort({ timestamp: -1 }).limit(100).lean();
-    } else {
-      logs = (store.adminAuditLogs || []).filter((l) => String(l.tenant_id) === String(id));
+    if (!isValidUuid(id)) {
+      return res.json({ success: true, logs: [] });
     }
 
-    return res.json({ success: true, logs });
+    const logs = await basePrisma.adminAuditLog.findMany({
+      where: { tenant_id: id },
+      orderBy: { timestamp: 'desc' },
+      take: 100,
+    });
+
+    return res.json({ success: true, logs: mapRecord(logs) });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -581,20 +516,23 @@ exports.getTenantAuditLogs = async (req, res) => {
  */
 exports.getAllAuditLogs = async (req, res) => {
   try {
-    let logs = [];
-    if (isDbReady()) {
-      logs = await AdminAuditLog.find({})
-        .populate('tenant_id', 'company_name owner_name')
-        .sort({ timestamp: -1 })
-        .limit(200)
-        .lean();
-    } else {
-      const tenantMap = new Map((store.tenants || []).map((t) => [String(t._id), t]));
-      logs = (store.adminAuditLogs || []).map((l) => ({
-        ...l,
-        tenant_id: l.tenant_id ? tenantMap.get(String(l.tenant_id)) || { company_name: l.tenant_id } : null,
-      }));
-    }
+    const rawLogs = await basePrisma.adminAuditLog.findMany({
+      include: {
+        tenant: {
+          select: { id: true, company_name: true, owner_name: true },
+        },
+      },
+      orderBy: { timestamp: 'desc' },
+      take: 200,
+    });
+
+    const logs = rawLogs.map((l) => {
+      const { tenant, ...rest } = l;
+      return mapRecord(rest, {
+        tenant_id: tenant ? mapRecord(tenant) : l.tenant_id,
+      });
+    });
+
     return res.json({ success: true, logs });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
@@ -606,8 +544,8 @@ exports.getAllAuditLogs = async (req, res) => {
  */
 exports.getPlans = async (req, res) => {
   try {
-    const plans = isDbReady() ? await Plan.find({}).sort({ price: 1 }).lean() : store.plans || [];
-    return res.json({ success: true, plans });
+    const plans = await basePrisma.plan.findMany({ orderBy: { price: 'asc' } });
+    return res.json({ success: true, plans: mapRecord(plans) });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -623,15 +561,18 @@ exports.createPlan = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Plan name and price are required.' });
     }
 
-    let plan = null;
-    if (isDbReady()) {
-      plan = await Plan.create({ name, price: Number(price), billing_cycle, max_users: Number(max_users), features, is_active });
-    } else {
-      plan = { _id: `plan_${Date.now()}`, name, price: Number(price), billing_cycle, max_users: Number(max_users), features, is_active };
-      store.plans.push(plan);
-    }
+    const plan = await basePrisma.plan.create({
+      data: {
+        name,
+        price: Number(price),
+        billing_cycle,
+        max_users: Number(max_users),
+        features: Array.isArray(features) ? features : [],
+        is_active: Boolean(is_active),
+      },
+    });
 
-    return res.status(201).json({ success: true, plan });
+    return res.status(201).json({ success: true, plan: mapRecord(plan) });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -643,20 +584,30 @@ exports.createPlan = async (req, res) => {
 exports.updatePlan = async (req, res) => {
   try {
     const { id } = req.params;
-    const updates = req.body;
-
-    let plan = null;
-    if (isDbReady()) {
-      plan = await Plan.findByIdAndUpdate(id, updates, { new: true });
-      if (!plan) return res.status(404).json({ success: false, message: 'Plan not found' });
-    } else {
-      const idx = (store.plans || []).findIndex((p) => String(p._id) === String(id));
-      if (idx === -1) return res.status(404).json({ success: false, message: 'Plan not found' });
-      store.plans[idx] = { ...store.plans[idx], ...updates };
-      plan = store.plans[idx];
+    if (!isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Plan not found' });
     }
 
-    return res.json({ success: true, plan });
+    const existing = await basePrisma.plan.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Plan not found' });
+    }
+
+    const { name, price, billing_cycle, max_users, features, is_active } = req.body;
+    const data = {};
+    if (name !== undefined) data.name = name;
+    if (price !== undefined) data.price = Number(price);
+    if (billing_cycle !== undefined) data.billing_cycle = billing_cycle;
+    if (max_users !== undefined) data.max_users = Number(max_users);
+    if (features !== undefined) data.features = Array.isArray(features) ? features : [];
+    if (is_active !== undefined) data.is_active = Boolean(is_active);
+
+    const plan = await basePrisma.plan.update({
+      where: { id },
+      data,
+    });
+
+    return res.json({ success: true, plan: mapRecord(plan) });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
