@@ -1,9 +1,11 @@
-const mongoose = require('mongoose');
-const Party = require('../models/Party');
-const Transaction = require('../models/Transaction');
-const Order = require('../models/Order');
-const PaymentTransaction = require('../models/PaymentTransaction');
-const store = require('../utils/inMemoryStore');
+const { basePrisma } = require('../config/db');
+const {
+  isValidUuid,
+  toNumber,
+  mapRecord,
+  buildCaseInsensitiveSearch,
+  buildTenantWhere,
+} = require('../utils/prismaHelpers');
 const { round2 } = require('../utils/mathUtils');
 const { generatePartyLedger } = require('../utils/ledgerEngine');
 
@@ -19,36 +21,47 @@ const format10DigitPhone = (raw) => {
   return digits.slice(-10);
 };
 
+const resolveActorIds = (req) => ({
+  tenant_id: isValidUuid(req.tenantId) ? String(req.tenantId).trim() : null,
+  userId: isValidUuid(req.userId) ? String(req.userId).trim() : null,
+});
+
 /**
  * @desc Get all parties for the authenticated user
  * @route GET /api/parties
  */
 const getParties = async (req, res) => {
   try {
-    const { type, status } = req.query;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
+    const { type, status, search } = req.query;
+    const extra = {};
 
-    let parties = [];
-    if (isDbConnected) {
-      const filter = { ...userFilter };
-      if (type && type !== 'ALL') filter.type = type;
-      if (status && status !== 'ALL') filter.status = status;
-      parties = await Party.find(filter).sort({ name: 1 });
-      return res.json({ success: true, count: parties.length, parties });
+    if (type && String(type).toUpperCase() !== 'ALL') {
+      const cleanType = String(type).toUpperCase();
+      if (['CUSTOMER', 'VENDOR', 'BOTH'].includes(cleanType)) {
+        extra.type = cleanType;
+      }
     }
 
-    // Fallback to in-memory store ONLY when DB is offline
-    parties = store.parties.filter((p) => {
-      // In-memory tenant isolation: new users start completely empty
-      if (!req.isDemoAdmin && p.user !== req.userId) return false;
-      let match = true;
-      if (type && p.type !== type && p.type !== 'BOTH') match = false;
-      if (status && p.status !== status) match = false;
-      return match;
+    if (status && String(status).toUpperCase() !== 'ALL') {
+      const cleanStatus = String(status).toUpperCase();
+      if (['ACTIVE', 'INACTIVE'].includes(cleanStatus)) {
+        extra.status = cleanStatus;
+      }
+    }
+
+    const searchOr = buildCaseInsensitiveSearch(search, ['name', 'phone', 'email', 'gstin', 'address']);
+    if (searchOr.length > 0) {
+      extra.OR = searchOr;
+    }
+
+    const where = buildTenantWhere(req, extra);
+    const parties = await basePrisma.party.findMany({
+      where,
+      orderBy: { name: 'asc' },
     });
 
-    return res.json({ success: true, count: parties.length, parties });
+    const mapped = mapRecord(parties);
+    return res.json({ success: true, count: mapped.length, parties: mapped });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -66,58 +79,64 @@ const createParty = async (req, res) => {
       phone,
       email,
       address,
+      city,
       gstin,
       creditLimit,
       openingBalance = 0,
       openingBalanceType = 'RECEIVABLE',
       openingBalanceDate,
     } = req.body;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
 
-    if (!name) {
+    if (!name || !String(name).trim()) {
       return res.status(400).json({ success: false, message: 'Party name is required' });
     }
 
-    const userId = mongoose.Types.ObjectId.isValid(req.userId)
-      ? new mongoose.Types.ObjectId(req.userId)
-      : req.userId;
-
+    const { tenant_id, userId } = resolveActorIds(req);
     const openBal = round2(Number(openingBalance) || 0);
-    const openType = String(openingBalanceType || '').toUpperCase() === 'PAYABLE' ? 'PAYABLE' : 'RECEIVABLE';
-    const openDate = openingBalanceDate ? new Date(openingBalanceDate) : new Date();
-    const initialBalance = openType === 'PAYABLE' ? -openBal : openBal;
+    const rawOpenType = String(openingBalanceType || '').toUpperCase();
+    const openType =
+      rawOpenType === 'PAYABLE'
+        ? 'PAYABLE'
+        : rawOpenType === 'TO_PAY'
+          ? 'TO_PAY'
+          : rawOpenType === 'TO_RECEIVE'
+            ? 'TO_RECEIVE'
+            : 'RECEIVABLE';
+    const isPayable = openType === 'PAYABLE' || openType === 'TO_PAY';
+    const openDate =
+      openingBalanceDate && String(openingBalanceDate).trim() && !isNaN(new Date(openingBalanceDate).getTime())
+        ? new Date(openingBalanceDate)
+        : new Date();
+    const initialBalance = isPayable ? -openBal : openBal;
     const cleanPhone = format10DigitPhone(phone);
+    const rawPartyType = String(type || 'CUSTOMER').toUpperCase();
+    const partyType = ['CUSTOMER', 'VENDOR', 'BOTH'].includes(rawPartyType) ? rawPartyType : 'CUSTOMER';
+    const cleanAddress = address ? String(address).trim() : city ? String(city).trim() : '';
+    const cleanCreditLimit =
+      creditLimit !== undefined && creditLimit !== null && String(creditLimit).trim() !== '' && !isNaN(Number(creditLimit))
+        ? round2(Number(creditLimit))
+        : 500000;
 
-    const partyPayload = {
-      user: userId,
-      name: name.trim(),
-      type: type || 'CUSTOMER',
-      phone: cleanPhone,
-      email: email ? email.trim().toLowerCase() : '',
-      address: address ? address.trim() : '',
-      gstin: gstin ? gstin.trim().toUpperCase() : '',
-      creditLimit: round2(creditLimit || 500000),
-      openingBalance: openBal,
-      openingBalanceType: openType,
-      openingBalanceDate: openDate,
-      currentBalance: initialBalance,
-      status: 'ACTIVE',
-    };
+    const party = await basePrisma.party.create({
+      data: {
+        userId,
+        tenant_id,
+        name: String(name).trim(),
+        type: partyType,
+        phone: cleanPhone,
+        email: email ? String(email).trim().toLowerCase() : '',
+        address: cleanAddress,
+        gstin: gstin ? String(gstin).trim().toUpperCase() : '',
+        creditLimit: cleanCreditLimit,
+        openingBalance: openBal,
+        openingBalanceType: openType,
+        openingBalanceDate: openDate,
+        currentBalance: initialBalance,
+        status: 'ACTIVE',
+      },
+    });
 
-    let partyData = null;
-
-    if (isDbConnected) {
-      const party = new Party(partyPayload);
-      await party.save();
-      partyData = party.toObject();
-    } else {
-      partyData = { _id: `p_${Date.now()}`, ...partyPayload, createdAt: new Date() };
-    }
-
-    // Always keep store.parties updated
-    store.parties.push(partyData);
-
-    return res.status(201).json({ success: true, party: partyData });
+    return res.status(201).json({ success: true, party: mapRecord(party) });
   } catch (error) {
     console.error('Error creating party:', error);
     return res.status(500).json({ success: false, message: error.message });
@@ -131,11 +150,7 @@ const createParty = async (req, res) => {
 const bulkImportParties = async (req, res) => {
   try {
     const { parties = [] } = req.body;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-    const userId = mongoose.Types.ObjectId.isValid(req.userId)
-      ? new mongoose.Types.ObjectId(req.userId)
-      : req.userId;
+    const { tenant_id, userId } = resolveActorIds(req);
 
     if (!Array.isArray(parties) || parties.length === 0) {
       return res.status(400).json({
@@ -168,117 +183,113 @@ const bulkImportParties = async (req, res) => {
       const gstin = row.gstin ? String(row.gstin).trim().toUpperCase() : '';
       const creditLimit = round2(Number(row.creditLimit) || 500000);
 
-      const openBal = round2(Number(row.openingBalance !== undefined ? row.openingBalance : (row.balance || row.bakaya)) || 0);
+      const openBal = round2(
+        Number(row.openingBalance !== undefined ? row.openingBalance : row.balance || row.bakaya) || 0
+      );
       const rawBalType = String(row.openingBalanceType || row.balanceType || '').toUpperCase();
       const isPayable = rawBalType.includes('PAY') || rawBalType.includes('CREDIT') || rawBalType.includes('DENA');
       const openingBalanceType = isPayable ? 'PAYABLE' : 'RECEIVABLE';
       const initialBalance = isPayable ? -openBal : openBal;
       const openingBalanceDate = row.openingBalanceDate ? new Date(row.openingBalanceDate) : new Date();
 
-      const partyPayload = {
-        user: userId,
-        name: partyName,
-        type: partyType,
-        phone,
-        email,
-        address,
-        gstin,
-        creditLimit,
-        openingBalance: openBal,
-        openingBalanceType,
-        openingBalanceDate,
-        currentBalance: initialBalance,
-        status: 'ACTIVE',
-      };
+      const matchWhere = buildTenantWhere(req, {
+        OR: [
+          { name: { equals: partyName, mode: 'insensitive' } },
+          ...(gstin ? [{ gstin: { equals: gstin, mode: 'insensitive' } }] : []),
+        ],
+      });
 
-      if (isDbConnected) {
-        // Find existing by name or gstin under this user
-        const query = {
-          ...userFilter,
-          $or: [
-            { name: { $regex: new RegExp(`^${partyName.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}$`, 'i') } },
-            ...(gstin ? [{ gstin }] : []),
-          ],
-        };
-        let existing = await Party.findOne(query);
+      const saved = await basePrisma.$transaction(async (tx) => {
+        const existing = await tx.party.findFirst({ where: matchWhere });
         if (existing) {
-          if (phone) existing.phone = phone;
-          if (email) existing.email = email;
-          if (address) existing.address = address;
-          if (gstin) existing.gstin = gstin;
+          const updateData = {};
+          if (phone) updateData.phone = phone;
+          if (email) updateData.email = email;
+          if (address) updateData.address = address;
+          if (gstin) updateData.gstin = gstin;
           if (openBal > 0) {
-            existing.openingBalance = openBal;
-            existing.openingBalanceType = openingBalanceType;
-            existing.openingBalanceDate = openingBalanceDate;
-            existing.currentBalance = initialBalance;
+            updateData.openingBalance = openBal;
+            updateData.openingBalanceType = openingBalanceType;
+            updateData.openingBalanceDate = openingBalanceDate;
+            updateData.currentBalance = initialBalance;
           }
-          await existing.save();
+
+          const updatedParty = await tx.party.update({
+            where: { id: existing.id },
+            data: updateData,
+          });
+
           if (openBal > 0) {
-            await Transaction.deleteMany({ partyId: existing._id, type: 'OPENING_BALANCE', ...userFilter });
-            await Transaction.create({
-              user: userId,
-              partyId: existing._id,
-              date: openingBalanceDate,
-              type: 'OPENING_BALANCE',
-              debit: isPayable ? 0 : openBal,
-              credit: isPayable ? openBal : 0,
-              paymentMode: 'CASH',
-              referenceId: 'OPEN-BAL',
-              notes: `Opening Balance (${openingBalanceType}) migrated from ledger`,
+            await tx.transaction.deleteMany({
+              where: buildTenantWhere(req, {
+                partyId: existing.id,
+                type: 'OPENING_BALANCE',
+              }),
+            });
+            await tx.transaction.create({
+              data: {
+                userId,
+                tenant_id,
+                partyId: existing.id,
+                date: openingBalanceDate,
+                type: 'OPENING_BALANCE',
+                debit: isPayable ? 0 : openBal,
+                credit: isPayable ? openBal : 0,
+                paymentMode: 'CASH',
+                referenceId: 'OPEN-BAL',
+                notes: `Opening Balance (${openingBalanceType}) migrated from ledger`,
+              },
             });
           }
-          processedParties.push(existing.toObject());
-          updatedCount++;
-        } else {
-          const newParty = new Party(partyPayload);
-          await newParty.save();
-          if (openBal > 0) {
-            await Transaction.create({
-              user: userId,
-              partyId: newParty._id,
-              date: openingBalanceDate,
-              type: 'OPENING_BALANCE',
-              debit: isPayable ? 0 : openBal,
-              credit: isPayable ? openBal : 0,
-              paymentMode: 'CASH',
-              referenceId: 'OPEN-BAL',
-              notes: `Opening Balance (${openingBalanceType}) migrated from ledger`,
-            });
-          }
-          processedParties.push(newParty.toObject());
-          createdCount++;
+
+          return { party: updatedParty, action: 'updated' };
         }
-      } else {
-        // In-memory fallback
-        let memIndex = store.parties.findIndex(
-          (p) => (req.isDemoAdmin || p.user === req.userId) &&
-                 (p.name?.toLowerCase() === partyName.toLowerCase() || (gstin && p.gstin === gstin))
-        );
-        if (memIndex !== -1) {
-          store.parties[memIndex] = {
-            ...store.parties[memIndex],
-            phone: phone || store.parties[memIndex].phone,
-            email: email || store.parties[memIndex].email,
-            address: address || store.parties[memIndex].address,
-            gstin: gstin || store.parties[memIndex].gstin,
-            openingBalance: openBal || store.parties[memIndex].openingBalance,
-            openingBalanceType: openingBalanceType || store.parties[memIndex].openingBalanceType,
+
+        const newParty = await tx.party.create({
+          data: {
+            userId,
+            tenant_id,
+            name: partyName,
+            type: partyType,
+            phone,
+            email,
+            address,
+            gstin,
+            creditLimit,
+            openingBalance: openBal,
+            openingBalanceType,
             openingBalanceDate,
-            currentBalance: openBal > 0 ? initialBalance : store.parties[memIndex].currentBalance,
-          };
-          processedParties.push(store.parties[memIndex]);
-          updatedCount++;
-        } else {
-          const newMemParty = {
-            _id: `p_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-            ...partyPayload,
-            createdAt: new Date(),
-          };
-          store.parties.push(newMemParty);
-          processedParties.push(newMemParty);
-          createdCount++;
+            currentBalance: initialBalance,
+            status: 'ACTIVE',
+          },
+        });
+
+        if (openBal > 0) {
+          await tx.transaction.create({
+            data: {
+              userId,
+              tenant_id,
+              partyId: newParty.id,
+              date: openingBalanceDate,
+              type: 'OPENING_BALANCE',
+              debit: isPayable ? 0 : openBal,
+              credit: isPayable ? openBal : 0,
+              paymentMode: 'CASH',
+              referenceId: 'OPEN-BAL',
+              notes: `Opening Balance (${openingBalanceType}) migrated from ledger`,
+            },
+          });
         }
+
+        return { party: newParty, action: 'created' };
+      });
+
+      if (saved.action === 'updated') {
+        updatedCount++;
+      } else {
+        createdCount++;
       }
+      processedParties.push(mapRecord(saved.party));
     }
 
     return res.status(200).json({
@@ -306,28 +317,18 @@ const bulkImportParties = async (req, res) => {
 const getPartyById = async (req, res) => {
   try {
     const { id } = req.params;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-    let party = null;
-
-    if (isDbConnected) {
-      if (mongoose.Types.ObjectId.isValid(id)) {
-        party = await Party.findOne({ _id: id, ...userFilter });
-      } else {
-        party = await Party.findOne({ name: id, ...userFilter });
-      }
+    if (!isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Party not found' });
     }
 
-    if (!party) {
-      party = store.parties.find(
-        (p) => (p._id?.toString() === id || p.id === id || p.name === id) && (req.isDemoAdmin || p.user === req.userId)
-      );
-    }
+    const party = await basePrisma.party.findFirst({
+      where: buildTenantWhere(req, { id }),
+    });
 
     if (!party) {
       return res.status(404).json({ success: false, message: 'Party not found' });
     }
-    return res.json({ success: true, party });
+    return res.json({ success: true, party: mapRecord(party) });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -342,7 +343,7 @@ const getPartyLedger = async (req, res) => {
     const { id } = req.params;
     const { startDate, endDate } = req.query || {};
 
-    const ledgerData = await generatePartyLedger(id, startDate, endDate, req.userFilter);
+    const ledgerData = await generatePartyLedger(id, startDate, endDate, buildTenantWhere(req));
     return res.json({ success: true, data: ledgerData });
   } catch (error) {
     console.error('Error fetching party ledger:', error);
@@ -357,19 +358,35 @@ const getPartyLedger = async (req, res) => {
 const deleteParty = async (req, res) => {
   try {
     const { id } = req.params;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-
-    if (isDbConnected) {
-      if (mongoose.Types.ObjectId.isValid(id)) {
-        await Party.findOneAndDelete({ _id: id, ...userFilter });
-      } else {
-        await Party.deleteOne({ _id: id, ...userFilter });
-      }
+    if (!isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Party not found' });
     }
 
-    // Always remove from in-memory store as well
-    store.parties = store.parties.filter((p) => p._id?.toString() !== id && p.id !== id);
+    const existing = await basePrisma.party.findFirst({
+      where: buildTenantWhere(req, { id }),
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Party not found' });
+    }
+
+    const [orderCount, billCount, paymentCount, txCount, rmCount] = await Promise.all([
+      basePrisma.order.count({ where: { partyId: existing.id } }),
+      basePrisma.historicalBill.count({ where: { partyId: existing.id } }),
+      basePrisma.paymentTransaction.count({ where: { partyId: existing.id } }),
+      basePrisma.transaction.count({ where: { partyId: existing.id } }),
+      basePrisma.rawMaterial.count({ where: { vendorId: existing.id } }),
+    ]);
+
+    if (orderCount > 0 || billCount > 0 || paymentCount > 0 || txCount > 0 || rmCount > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot delete party with linked orders, historical bills, payments, ledger transactions, or raw materials.',
+      });
+    }
+
+    await basePrisma.party.deleteMany({
+      where: buildTenantWhere(req, { id: existing.id }),
+    });
 
     return res.json({
       success: true,
@@ -377,6 +394,12 @@ const deleteParty = async (req, res) => {
       removedId: id,
     });
   } catch (error) {
+    if (error.code === 'P2003') {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot delete party because it is referenced by existing records.',
+      });
+    }
     console.error('Error deleting party:', error);
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -389,11 +412,7 @@ const deleteParty = async (req, res) => {
 const migrateBulkParties = async (req, res) => {
   try {
     const rawList = Array.isArray(req.body) ? req.body : req.body.parties || [];
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-    const userId = mongoose.Types.ObjectId.isValid(req.userId)
-      ? new mongoose.Types.ObjectId(req.userId)
-      : req.userId;
+    const { tenant_id, userId } = resolveActorIds(req);
 
     if (!Array.isArray(rawList) || rawList.length === 0) {
       return res.status(400).json({
@@ -427,8 +446,7 @@ const migrateBulkParties = async (req, res) => {
       const gstin = row.gstin ? String(row.gstin).trim().toUpperCase() : '';
       const creditLimit = round2(Number(row.creditLimit) || 0);
 
-      // Opening Balance parsing
-      const rawBal = row.openingBalance !== undefined ? row.openingBalance : (row.balance || row.bakaya || 0);
+      const rawBal = row.openingBalance !== undefined ? row.openingBalance : row.balance || row.bakaya || 0;
       const openBal = round2(Math.abs(Number(rawBal) || 0));
 
       const rawBalType = String(row.openingBalanceType || row.balanceType || 'TO_RECEIVE').toUpperCase();
@@ -441,131 +459,94 @@ const migrateBulkParties = async (req, res) => {
       const initialBalance = isPayable ? -openBal : openBal;
       const openingBalanceDate = row.openingBalanceDate ? new Date(row.openingBalanceDate) : new Date();
 
-      const partyPayload = {
-        user: userId,
-        name: partyName,
-        type: partyType,
-        phone,
-        email,
-        address,
-        gstin,
-        creditLimit,
-        openingBalance: openBal,
-        openingBalanceType,
-        openingBalanceDate,
-        currentBalance: initialBalance,
-        status: 'ACTIVE',
-      };
+      const matchWhere = buildTenantWhere(req, {
+        OR: [
+          { name: { equals: partyName, mode: 'insensitive' } },
+          ...(phone ? [{ phone }] : []),
+        ],
+      });
 
-      let savedParty = null;
+      const result = await basePrisma.$transaction(async (tx) => {
+        const existing = await tx.party.findFirst({ where: matchWhere });
+        let savedParty = null;
+        let action = 'created';
 
-      if (isDbConnected) {
-        const query = {
-          ...userFilter,
-          $or: [
-            { name: { $regex: new RegExp(`^${partyName.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}$`, 'i') } },
-            ...(phone ? [{ phone }] : []),
-          ],
-        };
-
-        let existing = await Party.findOne(query);
         if (existing) {
-          if (phone) existing.phone = phone;
-          if (email) existing.email = email;
-          if (address) existing.address = address;
-          if (gstin) existing.gstin = gstin;
-          existing.openingBalance = openBal;
-          existing.openingBalanceType = openingBalanceType;
-          existing.openingBalanceDate = openingBalanceDate;
-          existing.currentBalance = initialBalance;
-          if (creditLimit > 0) existing.creditLimit = creditLimit;
-
-          await existing.save();
-          savedParty = existing.toObject();
-          updatedCount++;
-        } else {
-          const newParty = new Party(partyPayload);
-          await newParty.save();
-          savedParty = newParty.toObject();
-          createdCount++;
-        }
-
-        // Generate 'OPENING_BALANCE' transaction in the ledger collection
-        if (openBal > 0) {
-          // Remove any prior OPENING_BALANCE for this party to prevent duplicates
-          await Transaction.deleteMany({
-            partyId: savedParty._id,
-            type: 'OPENING_BALANCE',
-            ...userFilter,
-          });
-
-          const tx = new Transaction({
-            user: userId,
-            partyId: savedParty._id,
-            date: openingBalanceDate,
-            type: 'OPENING_BALANCE',
-            debit: isPayable ? 0 : openBal,
-            credit: isPayable ? openBal : 0,
-            paymentMode: 'CASH',
-            referenceId: 'OPEN-BAL',
-            notes: `Pen-and-paper ledger opening balance (${isPayable ? 'To Pay (Dena)' : 'To Receive (Lena)'})`,
-          });
-          await tx.save();
-          processedTransactions.push(tx.toObject());
-        }
-      } else {
-        // In-memory fallback
-        let memIndex = store.parties.findIndex(
-          (p) =>
-            (req.isDemoAdmin || p.user === req.userId) &&
-            (p.name?.toLowerCase() === partyName.toLowerCase() || (phone && p.phone === phone))
-        );
-        if (memIndex !== -1) {
-          store.parties[memIndex] = {
-            ...store.parties[memIndex],
-            phone: phone || store.parties[memIndex].phone,
+          const updateData = {
             openingBalance: openBal,
             openingBalanceType,
             openingBalanceDate,
             currentBalance: initialBalance,
-            creditLimit: creditLimit || store.parties[memIndex].creditLimit,
           };
-          savedParty = store.parties[memIndex];
-          updatedCount++;
+          if (phone) updateData.phone = phone;
+          if (email) updateData.email = email;
+          if (address) updateData.address = address;
+          if (gstin) updateData.gstin = gstin;
+          if (creditLimit > 0) updateData.creditLimit = creditLimit;
+
+          savedParty = await tx.party.update({
+            where: { id: existing.id },
+            data: updateData,
+          });
+          action = 'updated';
         } else {
-          savedParty = {
-            _id: `p_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-            ...partyPayload,
-            createdAt: new Date(),
-          };
-          store.parties.push(savedParty);
-          createdCount++;
+          savedParty = await tx.party.create({
+            data: {
+              userId,
+              tenant_id,
+              name: partyName,
+              type: partyType,
+              phone,
+              email,
+              address,
+              gstin,
+              creditLimit,
+              openingBalance: openBal,
+              openingBalanceType,
+              openingBalanceDate,
+              currentBalance: initialBalance,
+              status: 'ACTIVE',
+            },
+          });
         }
 
+        let createdTx = null;
         if (openBal > 0) {
-          if (!Array.isArray(store.transactions)) store.transactions = [];
-          store.transactions = store.transactions.filter(
-            (t) => !(t.partyId?.toString() === savedParty._id?.toString() && t.type === 'OPENING_BALANCE')
-          );
-          const memTx = {
-            _id: `tx_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-            user: userId,
-            partyId: savedParty._id,
-            date: openingBalanceDate,
-            type: 'OPENING_BALANCE',
-            debit: isPayable ? 0 : openBal,
-            credit: isPayable ? openBal : 0,
-            paymentMode: 'CASH',
-            referenceId: 'OPEN-BAL',
-            notes: `Pen-and-paper ledger opening balance (${isPayable ? 'To Pay' : 'To Receive'})`,
-            createdAt: new Date(),
-          };
-          store.transactions.push(memTx);
-          processedTransactions.push(memTx);
-        }
-      }
+          await tx.transaction.deleteMany({
+            where: buildTenantWhere(req, {
+              partyId: savedParty.id,
+              type: 'OPENING_BALANCE',
+            }),
+          });
 
-      processedParties.push(savedParty);
+          createdTx = await tx.transaction.create({
+            data: {
+              userId,
+              tenant_id,
+              partyId: savedParty.id,
+              date: openingBalanceDate,
+              type: 'OPENING_BALANCE',
+              debit: isPayable ? 0 : openBal,
+              credit: isPayable ? openBal : 0,
+              paymentMode: 'CASH',
+              referenceId: 'OPEN-BAL',
+              notes: `Pen-and-paper ledger opening balance (${isPayable ? 'To Pay (Dena)' : 'To Receive (Lena)'})`,
+            },
+          });
+        }
+
+        return { savedParty, createdTx, action };
+      });
+
+      if (result.action === 'updated') {
+        updatedCount++;
+      } else {
+        createdCount++;
+      }
+      processedParties.push(mapRecord(result.savedParty));
+      if (result.createdTx) {
+        processedTransactions.push(mapRecord(result.createdTx));
+      }
     }
 
     return res.status(200).json({
@@ -594,73 +575,59 @@ const migrateBulkParties = async (req, res) => {
 const getPartyLedgerSummary = async (req, res) => {
   try {
     const { partyId } = req.params;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-
-    let party = null;
-    let transactions = [];
-    let orders = [];
-    let payments = [];
-
-    if (isDbConnected && mongoose.Types.ObjectId.isValid(partyId)) {
-      party = await Party.findOne({ _id: partyId, ...userFilter }).lean();
-      if (party) {
-        transactions = await Transaction.find({ partyId: party._id, ...userFilter })
-          .sort({ date: 1, createdAt: 1 })
-          .lean();
-        orders = await Order.find({ party: party._id, ...userFilter }).sort({ orderDate: 1 }).lean();
-        payments = await PaymentTransaction.find({ party: party._id, ...userFilter }).sort({ paymentDate: 1 }).lean();
-      }
+    if (!isValidUuid(partyId)) {
+      return res.status(404).json({ success: false, message: 'Party not found' });
     }
 
-    if (!party) {
-      party = store.parties.find(
-        (p) =>
-          (p._id?.toString() === partyId || p.id === partyId || p.name === partyId) &&
-          (req.isDemoAdmin || p.user === req.userId)
-      );
-      if (party) {
-        transactions = (store.transactions || []).filter(
-          (t) => (t.partyId?._id || t.partyId)?.toString() === party._id?.toString()
-        );
-        orders = (store.orders || []).filter((o) => (o.party?._id || o.party)?.toString() === party._id?.toString());
-        payments = (store.payments || []).filter(
-          (p) => (p.party?._id || p.party)?.toString() === party._id?.toString()
-        );
-      }
-    }
+    const party = await basePrisma.party.findFirst({
+      where: buildTenantWhere(req, { id: partyId }),
+    });
 
     if (!party) {
       return res.status(404).json({ success: false, message: 'Party not found' });
     }
 
-    // Merge transactions, orders, and payments into a unified ledger stream
+    const [transactions, orders, payments] = await Promise.all([
+      basePrisma.transaction.findMany({
+        where: buildTenantWhere(req, { partyId: party.id }),
+        orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+      }),
+      basePrisma.order.findMany({
+        where: buildTenantWhere(req, { partyId: party.id }),
+        orderBy: { orderDate: 'asc' },
+      }),
+      basePrisma.paymentTransaction.findMany({
+        where: buildTenantWhere(req, { partyId: party.id }),
+        orderBy: { paymentDate: 'asc' },
+      }),
+    ]);
+
     const eventsMap = new Map();
 
-    // 1. Existing Transaction documents (the primary source of truth)
+    // 1. Existing Transaction rows
     transactions.forEach((tx) => {
-      const key = `${tx.type}_${tx.referenceId || tx._id}`;
+      const key = `${tx.type}_${tx.referenceId || tx.id}`;
       eventsMap.set(key, {
-        id: tx._id?.toString(),
-        transactionId: tx._id?.toString(),
+        id: String(tx.id),
+        transactionId: String(tx.id),
         date: new Date(tx.date || tx.createdAt),
         type: tx.type,
-        debit: round2(tx.debit || 0),
-        credit: round2(tx.credit || 0),
+        debit: round2(toNumber(tx.debit)),
+        credit: round2(toNumber(tx.credit)),
         paymentMode: tx.paymentMode || 'CASH',
         referenceId: tx.referenceId || '',
-        referenceType: tx.referenceType || '',
+        referenceType: '',
         notes: tx.notes || '',
       });
     });
 
     // 2. Synthesize Opening Balance if not already in eventsMap
-    const openBal = round2(party.openingBalance || 0);
+    const openBal = round2(toNumber(party.openingBalance));
     const hasOpeningTx = Array.from(eventsMap.values()).some((e) => e.type === 'OPENING_BALANCE');
     if (!hasOpeningTx && openBal > 0) {
       const isPayable = party.openingBalanceType === 'TO_PAY' || party.openingBalanceType === 'PAYABLE';
       eventsMap.set('OPENING_BALANCE_synth', {
-        id: `open_${party._id}`,
+        id: `open_${party.id}`,
         date: party.openingBalanceDate ? new Date(party.openingBalanceDate) : new Date(party.createdAt || Date.now()),
         type: 'OPENING_BALANCE',
         debit: isPayable ? 0 : openBal,
@@ -676,10 +643,10 @@ const getPartyLedgerSummary = async (req, res) => {
       const invoiceKey = `INVOICE_${ord.orderNumber}`;
       if (!eventsMap.has(invoiceKey)) {
         eventsMap.set(invoiceKey, {
-          id: ord._id?.toString(),
+          id: String(ord.id),
           date: new Date(ord.orderDate || ord.createdAt),
           type: 'INVOICE',
-          debit: round2(ord.totalAmount || 0),
+          debit: round2(toNumber(ord.totalAmount)),
           credit: 0,
           paymentMode: 'N/A',
           referenceId: ord.orderNumber,
@@ -693,11 +660,11 @@ const getPartyLedgerSummary = async (req, res) => {
       const payKey = `PAYMENT_RECEIVED_${pay.receiptNumber}`;
       if (!eventsMap.has(payKey)) {
         eventsMap.set(payKey, {
-          id: pay._id?.toString(),
+          id: String(pay.id),
           date: new Date(pay.paymentDate || pay.entryDate || pay.createdAt),
           type: 'PAYMENT_RECEIVED',
           debit: 0,
-          credit: round2(pay.amountPaid || 0),
+          credit: round2(toNumber(pay.amountPaid)),
           paymentMode: pay.paymentMode || 'BANK_TRANSFER',
           referenceId: pay.receiptNumber,
           notes: pay.notes || `Payment received via ${pay.paymentMode}`,
@@ -714,10 +681,9 @@ const getPartyLedgerSummary = async (req, res) => {
       return 0;
     });
 
-    // Compute dynamic running balance with 2-decimal precision
     let runningBalance = 0;
-    let totalPayable = 0; // All debits (opening balance if receivable + invoice debits)
-    let totalReceived = 0; // All credits (payments received + opening balance if payable)
+    let totalPayable = 0;
+    let totalReceived = 0;
 
     const ledger = allEvents.map((evt) => {
       runningBalance = round2(runningBalance + evt.debit - evt.credit);
@@ -731,7 +697,6 @@ const getPartyLedgerSummary = async (req, res) => {
 
     const remainingBalance = round2(totalPayable - totalReceived);
 
-    // Status: PAID if <= 0, PARTIAL if some payment received, UNPAID if no payment received yet
     let status = 'UNPAID';
     if (remainingBalance <= 0) {
       status = 'PAID';
@@ -743,15 +708,16 @@ const getPartyLedgerSummary = async (req, res) => {
       success: true,
       data: {
         party: {
-          _id: party._id,
+          id: party.id,
+          _id: party.id,
           name: party.name,
           phone: party.phone,
           email: party.email,
           address: party.address,
           gstin: party.gstin,
           type: party.type,
-          creditLimit: round2(party.creditLimit || 0),
-          openingBalance: round2(party.openingBalance || 0),
+          creditLimit: round2(toNumber(party.creditLimit)),
+          openingBalance: round2(toNumber(party.openingBalance)),
           openingBalanceType: party.openingBalanceType || 'TO_RECEIVE',
           currentBalance: remainingBalance,
         },
@@ -773,20 +739,16 @@ const getPartyLedgerSummary = async (req, res) => {
  * @route PUT /api/parties/:id
  */
 const updateParty = async (req, res) => {
-  const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-  const userFilter = req.userFilter || {};
   const { id } = req.params;
 
   try {
-    let party = null;
-    if (isDbConnected && mongoose.Types.ObjectId.isValid(id)) {
-      party = await Party.findOne({ _id: id, ...userFilter });
+    if (!isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Party not found' });
     }
-    if (!party) {
-      party = store.parties.find(
-        (p) => (p._id || p.id)?.toString() === id?.toString()
-      );
-    }
+
+    const party = await basePrisma.party.findFirst({
+      where: buildTenantWhere(req, { id }),
+    });
 
     if (!party) {
       return res.status(404).json({ success: false, message: 'Party not found' });
@@ -798,64 +760,70 @@ const updateParty = async (req, res) => {
       phone,
       email,
       address,
+      city,
       gstin,
       creditLimit,
       openingBalance,
       openingBalanceType,
+      status,
     } = req.body;
 
-    if (name) party.name = name.trim();
-    if (type) party.type = type;
-    if (phone !== undefined) party.phone = phone.replace(/\D/g, '').slice(-10);
-    if (email !== undefined) party.email = email;
-    if (address !== undefined) party.address = address;
-    if (gstin !== undefined) party.gstin = gstin.toUpperCase();
-    if (creditLimit !== undefined) party.creditLimit = round2(Number(creditLimit) || 0);
+    const updateData = {};
+    if (name && String(name).trim()) updateData.name = String(name).trim();
+    if (type) {
+      const cleanType = String(type).toUpperCase();
+      if (['CUSTOMER', 'VENDOR', 'BOTH'].includes(cleanType)) {
+        updateData.type = cleanType;
+      }
+    }
+    if (status) {
+      const cleanStatus = String(status).toUpperCase();
+      if (['ACTIVE', 'INACTIVE'].includes(cleanStatus)) {
+        updateData.status = cleanStatus;
+      }
+    }
+    if (phone !== undefined) updateData.phone = format10DigitPhone(phone);
+    if (email !== undefined) updateData.email = email ? String(email).trim().toLowerCase() : '';
+    if (address !== undefined) {
+      updateData.address = address ? String(address).trim() : '';
+    } else if (city !== undefined) {
+      updateData.address = city ? String(city).trim() : '';
+    }
+    if (gstin !== undefined) updateData.gstin = gstin ? String(gstin).trim().toUpperCase() : '';
+    if (creditLimit !== undefined && creditLimit !== null && String(creditLimit).trim() !== '') {
+      updateData.creditLimit = round2(Number(creditLimit) || 0);
+    }
 
-    if (openingBalance !== undefined) {
-      const oldOpen = round2(party.openingBalance || 0);
+    if (openingBalance !== undefined && openingBalance !== null && String(openingBalance).trim() !== '') {
+      const oldOpen = round2(toNumber(party.openingBalance));
       const newOpen = round2(Number(openingBalance) || 0);
-      const openType = openingBalanceType || party.openingBalanceType || 'RECEIVABLE';
+      const rawOpenType = String(openingBalanceType || party.openingBalanceType || 'RECEIVABLE').toUpperCase();
+      const openType = ['TO_RECEIVE', 'TO_PAY', 'RECEIVABLE', 'PAYABLE'].includes(rawOpenType)
+        ? rawOpenType
+        : 'RECEIVABLE';
       const delta = round2(newOpen - oldOpen);
 
-      party.openingBalance = newOpen;
-      party.openingBalanceType = openType;
-      // Adjust currentBalance
+      updateData.openingBalance = newOpen;
+      updateData.openingBalanceType = openType;
       if (delta !== 0) {
+        const currentBal = toNumber(party.currentBalance);
         if (openType === 'RECEIVABLE' || openType === 'TO_RECEIVE') {
-          party.currentBalance = round2((party.currentBalance || 0) + delta);
+          updateData.currentBalance = round2(currentBal + delta);
         } else {
-          party.currentBalance = round2((party.currentBalance || 0) - delta);
+          updateData.currentBalance = round2(currentBal - delta);
         }
       }
     }
 
-    if (isDbConnected && typeof party.save === 'function') {
-      await party.save();
-    }
-
-    const memParty = store.parties.find(
-      (p) => (p._id || p.id)?.toString() === (party._id || party.id)?.toString()
-    );
-    if (memParty) {
-      Object.assign(memParty, {
-        name: party.name,
-        type: party.type,
-        phone: party.phone,
-        email: party.email,
-        address: party.address,
-        gstin: party.gstin,
-        creditLimit: party.creditLimit,
-        openingBalance: party.openingBalance,
-        openingBalanceType: party.openingBalanceType,
-        currentBalance: round2(party.currentBalance),
-      });
-    }
+    const updatedParty = await basePrisma.party.update({
+      where: { id: party.id },
+      data: updateData,
+    });
 
     return res.json({
       success: true,
       message: 'Party updated successfully',
-      party,
+      party: mapRecord(updatedParty),
     });
   } catch (error) {
     console.error('Error in updateParty:', error);
@@ -874,4 +842,3 @@ module.exports = {
   getPartyLedgerSummary,
   deleteParty,
 };
-
