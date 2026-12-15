@@ -1,7 +1,6 @@
-const { basePrisma } = require('../config/db');
+const mongoose = require('mongoose');
 const { getUserFromToken } = require('../controllers/authController');
 const { checkTenantAccessStatus } = require('../services/renewalEngine');
-const { isValidUuid } = require('../utils/prismaHelpers');
 const { runWithTenant } = require('../utils/tenantContext');
 
 const normalizeRole = (role) => {
@@ -37,22 +36,18 @@ const protect = async (req, res, next) => {
     if (token === 'offline_token_admin_2026') {
       decoded = {
         id: 'usr_admin_default',
-        _id: 'usr_admin_default',
         email: 'admin@sahajo.com',
         role: 'tenant_admin',
         tenant_id: 'ten_default_001',
-        tenantId: 'ten_default_001',
         name: 'Sahajo Administrator',
         companyName: 'Sahajo Enterprise',
       };
     } else if (token === 'offline_token_super_admin_2026') {
       decoded = {
         id: 'usr_super_admin',
-        _id: 'usr_super_admin',
         email: 'superadmin@sahajo.com',
         role: 'super_admin',
         tenant_id: null,
-        tenantId: null,
         name: 'Founder & Super Admin',
         companyName: 'Sahajo SaaS HQ',
       };
@@ -67,103 +62,37 @@ const protect = async (req, res, next) => {
       });
     }
 
-    // Hydrate User from PostgreSQL (supports both Supabase JWT email lookup and local session tokens)
-    let dbUser = null;
-    if (decoded.isSupabaseJwt && decoded.email) {
-      dbUser = await basePrisma.user.findUnique({
-        where: { email: String(decoded.email).toLowerCase().trim() },
-      });
-    } else if (isValidUuid(String(decoded.id))) {
-      dbUser = await basePrisma.user.findUnique({
-        where: { id: String(decoded.id) },
-      });
-    }
-
-    if (dbUser) {
-      decoded.id = String(dbUser.id);
-      decoded._id = String(dbUser.id);
-      decoded.role = dbUser.role;
-      decoded.tenant_id = dbUser.tenant_id ? String(dbUser.tenant_id) : decoded.tenant_id || null;
-      decoded.tenantId = decoded.tenant_id;
-      decoded.name = dbUser.name || decoded.name;
-      decoded.companyName = dbUser.companyName || decoded.companyName;
+    // If authenticated via Supabase JWT, hydrate role & tenant_id from MongoDB User if present
+    if (decoded.isSupabaseJwt && decoded.email && mongoose.connection?.readyState === 1) {
+      const User = require('../models/User');
+      const dbUser = await User.findOne({ email: String(decoded.email).toLowerCase() }).lean();
+      if (dbUser) {
+        decoded.id = String(dbUser._id);
+        decoded.role = dbUser.role;
+        decoded.tenant_id = dbUser.tenant_id ? String(dbUser.tenant_id) : decoded.tenant_id;
+      }
     }
 
     const role = normalizeRole(decoded.role);
-    const decodedTenantId = decoded.tenant_id || decoded.tenantId || null;
+    req.user = { ...decoded, role };
+    req.userId = decoded.id;
 
     // Check for Super Admin Safe Impersonation Header
-    const rawImpersonate = req.headers['x-impersonate-tenant'];
-    const impersonateHeader = rawImpersonate ? String(rawImpersonate).trim() : '';
-    const hasImpersonateValue = Boolean(
-      impersonateHeader && impersonateHeader !== 'null' && impersonateHeader !== 'undefined'
-    );
-    let activeTenantId = decodedTenantId || null;
+    const impersonateHeader = req.headers['x-impersonate-tenant'];
+    let activeTenantId = decoded.tenant_id || null;
 
-    if (role === 'super_admin' && hasImpersonateValue) {
-      activeTenantId = impersonateHeader;
+    if (role === 'super_admin' && impersonateHeader) {
+      activeTenantId = String(impersonateHeader).trim();
       req.isImpersonating = true;
     } else {
       req.isImpersonating = false;
     }
 
-    const validTenantId = activeTenantId && isValidUuid(String(activeTenantId)) ? String(activeTenantId) : null;
-
-    if (role === 'super_admin' && req.isImpersonating && !validTenantId) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid tenant ID format for impersonation.',
-      });
-    }
-
-    // Resolve OrgMember RBAC profile if applicable
-    let orgMember = null;
-    if (validTenantId) {
-      const orClauses = [];
-      if (isValidUuid(String(decoded.id))) {
-        orClauses.push({ user_id: String(decoded.id) });
-      }
-      if (decoded.email) {
-        orClauses.push({ email: String(decoded.email).toLowerCase().trim() });
-      }
-      if (orClauses.length > 0) {
-        orgMember = await basePrisma.orgMember.findFirst({
-          where: {
-            tenant_id: validTenantId,
-            OR: orClauses,
-          },
-        });
-      }
-
-      if (role === 'staff' && orgMember && !orgMember.is_active) {
-        return res.status(403).json({
-          success: false,
-          message: 'Your staff access has been deactivated by your organization admin.',
-        });
-      }
-    }
-
-    req.user = {
-      ...decoded,
-      id: String(decoded.id),
-      _id: String(decoded.id),
-      role,
-      tenant_id: validTenantId,
-      tenantId: validTenantId,
-      ...(orgMember
-        ? {
-            memberId: String(orgMember.id),
-            memberRole: orgMember.role,
-            custom_permissions: orgMember.custom_permissions,
-          }
-        : {}),
-    };
-    req.userId = String(decoded.id);
-    req.tenantId = validTenantId;
+    req.tenantId = activeTenantId;
 
     // Enforce subscription lock for non-super-admin users (allow /api/auth/me so frontend can read status)
-    if (role !== 'super_admin' && validTenantId && !req.originalUrl.startsWith('/api/auth')) {
-      const access = await checkTenantAccessStatus(validTenantId);
+    if (role !== 'super_admin' && activeTenantId && !req.originalUrl.startsWith('/api/auth')) {
+      const access = await checkTenantAccessStatus(activeTenantId);
       if (!access.allowed) {
         return res.status(403).json({
           success: false,
@@ -182,20 +111,36 @@ const protect = async (req, res, next) => {
     const isDemoAdmin =
       !req.isImpersonating &&
       (decoded.email === 'admin@sahajo.com' ||
-        decoded.email === 'admin@stackpulse.com' ||
-        decoded.id === 'usr_admin_default');
+      decoded.id === 'usr_admin_default');
     req.isDemoAdmin = isDemoAdmin;
 
-    if (role === 'super_admin' && !validTenantId) {
+    if (role === 'super_admin' && !activeTenantId) {
       // Super admin without impersonation has global view
       req.userFilter = {};
-    } else if (validTenantId) {
-      req.userFilter = { tenant_id: validTenantId };
+    } else if (activeTenantId) {
+      const tenantObjId = mongoose.Types.ObjectId.isValid(activeTenantId)
+        ? new mongoose.Types.ObjectId(activeTenantId)
+        : activeTenantId;
+
+      req.userFilter = { tenant_id: tenantObjId };
+    } else if (isDemoAdmin) {
+      req.userFilter = {
+        $or: [
+          { user: decoded.id },
+          ...(mongoose.Types.ObjectId.isValid(decoded.id) ? [{ user: new mongoose.Types.ObjectId(decoded.id) }] : []),
+          { user: { $exists: false } },
+          { user: null },
+        ],
+      };
     } else {
-      req.userFilter = { userId: String(decoded.id) };
+      req.userFilter = {
+        user: mongoose.Types.ObjectId.isValid(decoded.id)
+          ? new mongoose.Types.ObjectId(decoded.id)
+          : decoded.id,
+      };
     }
 
-    return runWithTenant(validTenantId, () => next());
+    return runWithTenant(activeTenantId, () => next());
   } catch (error) {
     console.error('[Auth Middleware Error]:', error);
     return res.status(401).json({
