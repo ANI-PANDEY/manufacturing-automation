@@ -118,23 +118,29 @@ const generatePartyLedger = async (partyId, startDate = null, endDate = null, te
   });
 
   // Include ledger Transaction entries (historical bills & bahi-khata receipts)
-  const existingRefs = new Set(rawEvents.map((e) => e.refNo));
+  const hasOpeningBalEvent = rawEvents.some((e) => e.type === 'OPENING_BALANCE');
+  const existingEventKeys = new Set(
+    rawEvents.map((e) => `${e.type === 'PAYMENT' ? 'PAYMENT' : 'DISPATCH'}:${e.refNo}`)
+  );
   rawTransactions.forEach((tx) => {
+    if (tx.type === 'OPENING_BALANCE' && hasOpeningBalEvent) return;
+    const mappedType =
+      tx.type === 'INVOICE'
+        ? 'DISPATCH'
+        : tx.type === 'PAYMENT_RECEIVED'
+        ? 'PAYMENT'
+        : tx.type;
     const refNo = tx.referenceId || `TX-${tx.id}`;
-    if (!existingRefs.has(refNo)) {
-      existingRefs.add(refNo);
+    const eventKey = `${mappedType === 'PAYMENT' ? 'PAYMENT' : 'DISPATCH'}:${refNo}`;
+    if (!existingEventKeys.has(eventKey)) {
+      existingEventKeys.add(eventKey);
       const debitVal = round2(toNumber(tx.debit, 0));
       const creditVal = round2(toNumber(tx.credit, 0));
       rawEvents.push({
         id: tx.id,
         date: new Date(tx.date || tx.createdAt),
         entryDate: new Date(tx.createdAt || tx.date),
-        type:
-          tx.type === 'INVOICE'
-            ? 'DISPATCH'
-            : tx.type === 'PAYMENT_RECEIVED'
-            ? 'PAYMENT'
-            : tx.type,
+        type: mappedType,
         refNo,
         debit: debitVal,
         credit: creditVal,

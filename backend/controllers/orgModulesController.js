@@ -1,21 +1,27 @@
 const crypto = require('crypto');
-const mongoose = require('mongoose');
-const User = require('../models/User');
-const OrgMember = require('../models/OrgMember');
-const Tenant = require('../models/Tenant');
-const Plan = require('../models/Plan');
-const Subscription = require('../models/Subscription');
-const SubscriptionInvoice = require('../models/SubscriptionInvoice');
-const AuditLog = require('../models/AuditLog');
-const Notification = require('../models/Notification');
-const ApprovalRequest = require('../models/ApprovalRequest');
-const Order = require('../models/Order');
-const store = require('../utils/inMemoryStore');
+const { basePrisma } = require('../config/db');
+const {
+  isValidUuid,
+  toNumber,
+  mapRecord,
+  toDbSubscriptionPaymentMode,
+} = require('../utils/prismaHelpers');
+const { round2 } = require('../utils/mathUtils');
 const { logAuditEvent } = require('../services/auditService');
 const { createNotification } = require('../services/notificationService');
 
-const isDbReady = () => mongoose.connection && mongoose.connection.readyState === 1;
-const hashPin = (pin) => crypto.createHash('sha256').update(`sahajo_pin_${String(pin).trim()}`).digest('hex');
+const VALID_MEMBER_ROLES = new Set(['owner', 'admin', 'manager', 'staff']);
+const VALID_BILLING_CYCLES = new Set(['monthly', 'quarterly', 'yearly']);
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const hashPin = (pin) =>
+  crypto.createHash('sha256').update(`sahajo_pin_${String(pin).trim()}`).digest('hex');
 const hashPassword = (password, salt) =>
   crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex');
 const generateSalt = () => crypto.randomBytes(16).toString('hex');
@@ -62,66 +68,81 @@ const ROLE_PRESETS = {
 const getActor = (req) => ({
   name: req.headers['x-staff-name'] || req.user?.name || req.user?.email || 'Owner',
   role: req.headers['x-staff-role'] || req.user?.role || 'owner',
-  memberId: req.headers['x-staff-id'] || null,
+  memberId: req.headers['x-staff-id'] || req.user?.memberId || null,
 });
 
+const sanitizeMember = (row) => {
+  if (!row) return row;
+  const mapped = mapRecord(row);
+  const hasPin = Boolean(mapped.quick_pin_hash);
+  delete mapped.quick_pin_hash;
+  return { ...mapped, has_pin: hasPin };
+};
+
 const resolveOrgId = async (req) => {
-  if (req.tenantId) return req.tenantId;
-  if (isDbReady()) {
-    if (req.userId && mongoose.Types.ObjectId.isValid(req.userId)) {
-      const dbUser = await User.findById(req.userId).select('tenant_id').lean();
-      if (dbUser?.tenant_id) return String(dbUser.tenant_id);
-    }
-    const defaultTenant =
-      (await Tenant.findOne({ email: 'admin@sahajo.com' }).select('_id').lean()) ||
-      (await Tenant.findOne({}).select('_id').lean());
-    if (defaultTenant?._id) return String(defaultTenant._id);
+  if (req.tenantId && isValidUuid(String(req.tenantId))) {
+    return String(req.tenantId).trim();
   }
-  return 'ten_default_001';
+  if (req.userId && isValidUuid(String(req.userId))) {
+    const dbUser = await basePrisma.user.findUnique({
+      where: { id: String(req.userId).trim() },
+      select: { tenant_id: true },
+    });
+    if (dbUser?.tenant_id && isValidUuid(dbUser.tenant_id)) {
+      return String(dbUser.tenant_id);
+    }
+  }
+  if (req.isDemoAdmin) {
+    const defaultTenant =
+      (await basePrisma.tenant.findFirst({ where: { email: 'admin@sahajo.com' }, select: { id: true } })) ||
+      (await basePrisma.tenant.findFirst({ select: { id: true } }));
+    if (defaultTenant?.id) return String(defaultTenant.id);
+  }
+  return null;
 };
 
 // ============================================================================
-// STAGE 3: TEAM & STAFF RBAC + 4-DIGIT PIN QUICK SWITCH
+// TEAM & STAFF RBAC + 4-DIGIT PIN QUICK SWITCH
 // ============================================================================
 exports.getMembers = async (req, res) => {
   try {
     const orgId = await resolveOrgId(req);
-    let members = [];
-    let seatLimit = 5;
+    if (!orgId) {
+      return res.status(400).json({ success: false, message: 'Organization context required.' });
+    }
 
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
-      members = await OrgMember.find({ tenant_id: orgId }).sort({ created_at: 1 }).lean();
-      if (members.length === 0 && req.user) {
-        const ownerMember = await OrgMember.create({
+    let members = await basePrisma.orgMember.findMany({
+      where: { tenant_id: orgId },
+      orderBy: { created_at: 'asc' },
+    });
+
+    if (members.length === 0 && req.user) {
+      const ownerMember = await basePrisma.orgMember.create({
+        data: {
           tenant_id: orgId,
-          user_id: mongoose.Types.ObjectId.isValid(req.user.id) ? req.user.id : null,
+          user_id: req.user.id && isValidUuid(String(req.user.id)) ? String(req.user.id) : null,
           full_name: req.user.name || 'Owner',
           email: req.user.email || '',
           role: 'owner',
           custom_permissions: ROLE_PRESETS.owner,
           is_active: true,
           last_login_at: new Date(),
-        });
-        members = [ownerMember.toObject()];
-      }
-      const latestSub = await Subscription.findOne({ tenant_id: orgId }).sort({ renewal_date: -1 }).populate('plan_id').lean();
-      if (latestSub) {
-        seatLimit = (latestSub.plan_id?.max_users || 5) + (latestSub.addon_extra_seats || 0);
-      }
-    } else {
-      members = (store.orgMembers || []).filter((m) => String(m.tenant_id) === String(orgId));
-      const subs = (store.subscriptions || []).filter((s) => String(s.tenant_id) === String(orgId));
-      const latestSub = subs[0];
-      if (latestSub) {
-        const plan = (store.plans || []).find((p) => String(p._id) === String(latestSub.plan_id));
-        seatLimit = (plan?.max_users || 5) + (latestSub.addon_extra_seats || 0);
-      }
+        },
+      });
+      members = [ownerMember];
     }
 
-    const sanitized = members.map(({ quick_pin_hash, ...rest }) => ({
-      ...rest,
-      has_pin: Boolean(quick_pin_hash),
-    }));
+    const latestSub = await basePrisma.subscription.findFirst({
+      where: { tenant_id: orgId },
+      orderBy: { renewal_date: 'desc' },
+      include: { plan: true },
+    });
+
+    const seatLimit = latestSub
+      ? (latestSub.plan?.max_users || 5) + (latestSub.addon_extra_seats || 0)
+      : 5;
+
+    const sanitized = members.map(sanitizeMember);
 
     return res.json({
       success: true,
@@ -137,8 +158,12 @@ exports.getMembers = async (req, res) => {
 exports.addMember = async (req, res) => {
   try {
     const orgId = await resolveOrgId(req);
+    if (!orgId) {
+      return res.status(400).json({ success: false, message: 'Organization context required.' });
+    }
+
     const { full_name, email = '', phone = '', password = '', role = 'staff', custom_permissions, quick_pin } = req.body;
-    if (!full_name || !full_name.trim()) {
+    if (!full_name || !String(full_name).trim()) {
       return res.status(400).json({ success: false, message: 'Staff full name is required.' });
     }
     if (quick_pin && !/^\d{4}$/.test(String(quick_pin))) {
@@ -162,114 +187,77 @@ exports.addMember = async (req, res) => {
       });
     }
 
-    const perms = custom_permissions || ROLE_PRESETS[role] || ROLE_PRESETS.staff;
-    let created = null;
-    let createdUserId = null;
+    const cleanRole = VALID_MEMBER_ROLES.has(role) ? role : 'staff';
+    const perms = custom_permissions || ROLE_PRESETS[cleanRole] || ROLE_PRESETS.staff;
 
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
-      const latestSub = await Subscription.findOne({ tenant_id: orgId }).sort({ renewal_date: -1 }).populate('plan_id').lean();
-      const seatLimit = (latestSub?.plan_id?.max_users || 5) + (latestSub?.addon_extra_seats || 0);
-      const activeCount = await OrgMember.countDocuments({ tenant_id: orgId, is_active: true });
+    const created = await basePrisma.$transaction(async (tx) => {
+      const [latestSub, activeCount, tenantDoc] = await Promise.all([
+        tx.subscription.findFirst({
+          where: { tenant_id: orgId },
+          orderBy: { renewal_date: 'desc' },
+          include: { plan: true },
+        }),
+        tx.orgMember.count({ where: { tenant_id: orgId, is_active: true } }),
+        tx.tenant.findUnique({ where: { id: orgId } }),
+      ]);
 
+      const seatLimit = (latestSub?.plan?.max_users || 5) + (latestSub?.addon_extra_seats || 0);
       if (activeCount >= seatLimit) {
-        return res.status(403).json({
-          success: false,
-          message: `Seat limit reached (${activeCount}/${seatLimit}). Upgrade plan or buy extra staff seats in Billing.`,
-        });
+        throw new HttpError(
+          403,
+          `Seat limit reached (${activeCount}/${seatLimit}). Upgrade plan or buy extra staff seats in Billing.`
+        );
       }
 
+      let createdUserId = null;
       if (cleanEmail) {
-        const existingUser = await User.findOne({ email: cleanEmail });
+        const existingUser = await tx.user.findUnique({ where: { email: cleanEmail } });
         if (existingUser) {
-          return res.status(400).json({
-            success: false,
-            message: `Login email ${cleanEmail} is already in use. Please choose another email or username.`,
-          });
+          throw new HttpError(
+            400,
+            `Login email ${cleanEmail} is already in use. Please choose another email or username.`
+          );
         }
-        const tenantDoc = await Tenant.findById(orgId).lean();
+
         const salt = generateSalt();
-        const newUser = await User.create({
-          name: full_name.trim(),
-          email: cleanEmail,
-          passwordHash: hashPassword(password, salt),
-          salt,
-          securityCodeHash: hashPassword(quick_pin || '1234', salt),
-          role: 'staff',
-          tenant_id: orgId,
-          companyName: tenantDoc?.company_name || 'Sahajo Enterprise',
+        const newUser = await tx.user.create({
+          data: {
+            name: String(full_name).trim(),
+            email: cleanEmail,
+            passwordHash: hashPassword(password, salt),
+            salt,
+            securityCodeHash: hashPassword(quick_pin ? String(quick_pin) : '1234', salt),
+            role: 'staff',
+            tenant_id: orgId,
+            companyName: tenantDoc?.company_name || 'Sahajo Enterprise',
+          },
         });
-        createdUserId = newUser._id;
+        createdUserId = newUser.id;
       }
 
-      try {
-        created = await OrgMember.create({
+      return tx.orgMember.create({
+        data: {
           tenant_id: orgId,
           user_id: createdUserId,
-          full_name: full_name.trim(),
+          full_name: String(full_name).trim(),
           email: cleanEmail,
-          phone: phone.trim(),
-          role,
+          phone: phone ? String(phone).trim() : '',
+          role: cleanRole,
           custom_permissions: perms,
           quick_pin_hash: quick_pin ? hashPin(quick_pin) : '',
           is_active: true,
-        });
-        created = created.toObject();
-      } catch (memberErr) {
-        if (createdUserId) {
-          await User.deleteOne({ _id: createdUserId }).catch(() => {});
-        }
-        throw memberErr;
-      }
-    } else {
-      store.users = store.users || [];
-      if (cleanEmail) {
-        if (store.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
-          return res.status(400).json({
-            success: false,
-            message: `Login email ${cleanEmail} is already in use.`,
-          });
-        }
-        const salt = generateSalt();
-        const tenantDoc = (store.tenants || []).find((t) => String(t._id) === String(orgId));
-        createdUserId = `usr_${Date.now()}`;
-        store.users.push({
-          _id: createdUserId,
-          name: full_name.trim(),
-          email: cleanEmail,
-          passwordHash: hashPassword(password, salt),
-          salt,
-          securityCodeHash: hashPassword(quick_pin || '1234', salt),
-          role: 'staff',
-          tenant_id: String(orgId),
-          companyName: tenantDoc?.company_name || 'Sahajo Enterprise',
-        });
-      }
-
-      store.orgMembers = store.orgMembers || [];
-      created = {
-        _id: `mem_${Date.now()}`,
-        tenant_id: String(orgId),
-        user_id: createdUserId,
-        full_name: full_name.trim(),
-        email: cleanEmail,
-        phone: phone.trim(),
-        role,
-        custom_permissions: perms,
-        quick_pin_hash: quick_pin ? hashPin(quick_pin) : '',
-        is_active: true,
-        created_at: new Date(),
-      };
-      store.orgMembers.push(created);
-    }
+        },
+      });
+    });
 
     await logAuditEvent({
       orgId,
       actor: getActor(req),
       actionType: 'CREATE',
       entityType: 'staff',
-      entityId: created._id,
-      summary: `Added staff member ${created.full_name} (${role})${cleanEmail ? ` with login ${cleanEmail}` : ''}`,
-      newData: { full_name: created.full_name, email: cleanEmail, role, custom_permissions: perms },
+      entityId: created.id,
+      summary: `Added staff member ${created.full_name} (${cleanRole})${cleanEmail ? ` with login ${cleanEmail}` : ''}`,
+      newData: { full_name: created.full_name, email: cleanEmail, role: cleanRole, custom_permissions: perms },
       ipAddress: req.ip,
     });
 
@@ -278,104 +266,117 @@ exports.addMember = async (req, res) => {
       category: 'team',
       priority: 'low',
       title: 'New Staff Member Added',
-      message: `${created.full_name} was added as ${role.toUpperCase()}${cleanEmail ? ` (${cleanEmail})` : ''}.`,
+      message: `${created.full_name} was added as ${cleanRole.toUpperCase()}${cleanEmail ? ` (${cleanEmail})` : ''}.`,
       actionUrl: '/dashboard/settings/team',
     });
 
-    const { quick_pin_hash, ...safeMember } = created;
-    return res.status(201).json({ success: true, member: { ...safeMember, has_pin: Boolean(quick_pin_hash) } });
+    return res.status(201).json({ success: true, member: sanitizeMember(created) });
   } catch (err) {
+    if (err instanceof HttpError) {
+      return res.status(err.status).json({ success: false, message: err.message });
+    }
+    if (err.code === 'P2002') {
+      return res.status(400).json({ success: false, message: 'A user with this email already exists.' });
+    }
     return res.status(500).json({ success: false, message: err.message });
   }
 };
 
 exports.updateMember = async (req, res) => {
   try {
-    const orgId = req.tenantId;
+    const orgId = await resolveOrgId(req);
     const { id } = req.params;
-    const { role, custom_permissions, is_active, quick_pin, full_name, phone } = req.body;
-
-    let oldData = null;
-    let updated = null;
-
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(id)) {
-      const existing = await OrgMember.findOne({ _id: id, tenant_id: orgId });
-      if (!existing) return res.status(404).json({ success: false, message: 'Staff member not found' });
-      oldData = { role: existing.role, custom_permissions: existing.custom_permissions, is_active: existing.is_active };
-
-      if (full_name !== undefined) existing.full_name = full_name;
-      if (phone !== undefined) existing.phone = phone;
-      if (role !== undefined) existing.role = role;
-      if (custom_permissions !== undefined) existing.custom_permissions = custom_permissions;
-      if (is_active !== undefined) existing.is_active = is_active;
-      if (quick_pin && /^\d{4}$/.test(String(quick_pin))) existing.quick_pin_hash = hashPin(quick_pin);
-
-      await existing.save();
-      updated = existing.toObject();
-    } else {
-      const idx = (store.orgMembers || []).findIndex((m) => String(m._id) === String(id));
-      if (idx === -1) return res.status(404).json({ success: false, message: 'Staff member not found' });
-      const existing = store.orgMembers[idx];
-      oldData = { role: existing.role, custom_permissions: existing.custom_permissions, is_active: existing.is_active };
-      store.orgMembers[idx] = {
-        ...existing,
-        ...(full_name !== undefined ? { full_name } : {}),
-        ...(phone !== undefined ? { phone } : {}),
-        ...(role !== undefined ? { role } : {}),
-        ...(custom_permissions !== undefined ? { custom_permissions } : {}),
-        ...(is_active !== undefined ? { is_active } : {}),
-        ...(quick_pin && /^\d{4}$/.test(String(quick_pin)) ? { quick_pin_hash: hashPin(quick_pin) } : {}),
-      };
-      updated = store.orgMembers[idx];
+    if (!orgId || !isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Staff member not found' });
     }
+
+    const { role, custom_permissions, is_active, quick_pin, full_name, phone } = req.body;
+    if (quick_pin && !/^\d{4}$/.test(String(quick_pin))) {
+      return res.status(400).json({ success: false, message: 'Quick PIN must be exactly 4 digits.' });
+    }
+
+    const existing = await basePrisma.orgMember.findFirst({
+      where: { id: String(id).trim(), tenant_id: orgId },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Staff member not found' });
+    }
+
+    const oldData = {
+      role: existing.role,
+      custom_permissions: existing.custom_permissions,
+      is_active: existing.is_active,
+    };
+
+    const updateData = {};
+    if (full_name !== undefined && String(full_name).trim() !== '') updateData.full_name = String(full_name).trim();
+    if (phone !== undefined) updateData.phone = String(phone).trim();
+    if (role !== undefined && VALID_MEMBER_ROLES.has(role)) updateData.role = role;
+    if (custom_permissions !== undefined) updateData.custom_permissions = custom_permissions;
+    if (is_active !== undefined) updateData.is_active = Boolean(is_active);
+    if (quick_pin && /^\d{4}$/.test(String(quick_pin))) updateData.quick_pin_hash = hashPin(quick_pin);
+
+    const updated = await basePrisma.orgMember.update({
+      where: { id: existing.id },
+      data: updateData,
+    });
 
     await logAuditEvent({
       orgId,
       actor: getActor(req),
       actionType: 'UPDATE',
       entityType: 'staff',
-      entityId: id,
+      entityId: updated.id,
       summary: `Updated permissions/status for ${updated.full_name}`,
       oldData,
-      newData: { role: updated.role, custom_permissions: updated.custom_permissions, is_active: updated.is_active },
+      newData: {
+        role: updated.role,
+        custom_permissions: updated.custom_permissions,
+        is_active: updated.is_active,
+      },
       ipAddress: req.ip,
     });
 
-    const { quick_pin_hash, ...safeMember } = updated;
-    return res.json({ success: true, member: { ...safeMember, has_pin: Boolean(quick_pin_hash) } });
+    return res.json({ success: true, member: sanitizeMember(updated) });
   } catch (err) {
+    if (err.code === 'P2025') {
+      return res.status(404).json({ success: false, message: 'Staff member not found' });
+    }
     return res.status(500).json({ success: false, message: err.message });
   }
 };
 
 exports.revokeMember = async (req, res) => {
   try {
-    const orgId = req.tenantId;
+    const orgId = await resolveOrgId(req);
     const { id } = req.params;
-    let memberName = 'Staff';
-
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(id)) {
-      const m = await OrgMember.findOneAndUpdate({ _id: id, tenant_id: orgId }, { is_active: false }, { new: true });
-      if (!m) return res.status(404).json({ success: false, message: 'Member not found' });
-      memberName = m.full_name;
-    } else {
-      const m = (store.orgMembers || []).find((x) => String(x._id) === String(id));
-      if (!m) return res.status(404).json({ success: false, message: 'Member not found' });
-      m.is_active = false;
-      memberName = m.full_name;
+    if (!orgId || !isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Member not found' });
     }
+
+    const existing = await basePrisma.orgMember.findFirst({
+      where: { id: String(id).trim(), tenant_id: orgId },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Member not found' });
+    }
+
+    const updated = await basePrisma.orgMember.update({
+      where: { id: existing.id },
+      data: { is_active: false },
+    });
 
     await logAuditEvent({
       orgId,
       actor: getActor(req),
       actionType: 'REVOKE',
       entityType: 'staff',
-      entityId: id,
-      summary: `Revoked access & forced logout for ${memberName}`,
+      entityId: updated.id,
+      summary: `Revoked access & forced logout for ${updated.full_name}`,
       ipAddress: req.ip,
     });
 
-    return res.json({ success: true, message: `Access revoked for ${memberName}` });
+    return res.json({ success: true, message: `Access revoked for ${updated.full_name}` });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -383,38 +384,37 @@ exports.revokeMember = async (req, res) => {
 
 exports.switchStaffPin = async (req, res) => {
   try {
-    const orgId = req.tenantId;
+    const orgId = await resolveOrgId(req);
+    if (!orgId) {
+      return res.status(400).json({ success: false, message: 'Organization context required.' });
+    }
+
     const { pin } = req.body;
     if (!pin || !/^\d{4}$/.test(String(pin))) {
       return res.status(400).json({ success: false, message: 'Enter a valid 4-digit PIN.' });
     }
+
     const targetHash = hashPin(pin);
-    let member = null;
+    const found = await basePrisma.orgMember.findFirst({
+      where: { tenant_id: orgId, quick_pin_hash: targetHash, is_active: true },
+      include: { user: { select: { id: true, role: true } } },
+    });
 
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
-      member = await OrgMember.findOne({ tenant_id: orgId, quick_pin_hash: targetHash, is_active: true });
-      if (member) {
-        member.last_login_at = new Date();
-        await member.save();
-        member = member.toObject();
-      }
-    } else {
-      member = (store.orgMembers || []).find(
-        (m) => String(m.tenant_id) === String(orgId) && m.quick_pin_hash === targetHash && m.is_active
-      );
-      if (member) member.last_login_at = new Date();
-    }
-
-    if (!member) {
+    if (!found || (found.user_id && !found.user)) {
       return res.status(401).json({ success: false, message: 'Invalid or inactive 4-digit Staff PIN.' });
     }
 
+    const member = await basePrisma.orgMember.update({
+      where: { id: found.id },
+      data: { last_login_at: new Date() },
+    });
+
     await logAuditEvent({
       orgId,
-      actor: { name: member.full_name, role: member.role, memberId: member._id },
+      actor: { name: member.full_name, role: member.role, memberId: member.id },
       actionType: 'LOGIN',
       entityType: 'staff',
-      entityId: member._id,
+      entityId: member.id,
       summary: `${member.full_name} switched into terminal via 4-digit Quick PIN`,
       ipAddress: req.ip,
     });
@@ -428,54 +428,50 @@ exports.switchStaffPin = async (req, res) => {
       actionUrl: '/dashboard/settings/team',
     });
 
-    const { quick_pin_hash, ...safeMember } = member;
-    return res.json({ success: true, activeStaff: safeMember });
+    return res.json({ success: true, activeStaff: sanitizeMember(member) });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
 };
 
 // ============================================================================
-// STAGE 4: BILLING, RENEWAL & GST AUTO-INVOICING
+// BILLING, RENEWAL & GST AUTO-INVOICING
 // ============================================================================
 exports.getBillingOverview = async (req, res) => {
   try {
-    const orgId = req.tenantId;
-    let tenant = null;
-    let subscription = null;
-    let plans = [];
-    let invoices = [];
-    let seatsUsed = 1;
-    let monthlyInvoicesUsed = 0;
+    const orgId = await resolveOrgId(req);
+    if (!orgId) {
+      return res.status(400).json({ success: false, message: 'Organization context required.' });
+    }
 
     const monthStart = new Date();
     monthStart.setDate(1);
     monthStart.setHours(0, 0, 0, 0);
 
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
-      [tenant, subscription, plans, invoices, seatsUsed, monthlyInvoicesUsed] = await Promise.all([
-        Tenant.findById(orgId).lean(),
-        Subscription.findOne({ tenant_id: orgId }).sort({ renewal_date: -1 }).populate('plan_id').lean(),
-        Plan.find({ is_active: true }).sort({ price: 1 }).lean(),
-        SubscriptionInvoice.find({ tenant_id: orgId }).sort({ issued_at: -1 }).lean(),
-        OrgMember.countDocuments({ tenant_id: orgId, is_active: true }),
-        Order.countDocuments({ tenant_id: orgId, createdAt: { $gte: monthStart } }),
-      ]);
-    } else {
-      tenant = (store.tenants || []).find((t) => String(t._id) === String(orgId)) || null;
-      const subs = (store.subscriptions || [])
-        .filter((s) => String(s.tenant_id) === String(orgId))
-        .sort((a, b) => new Date(b.renewal_date) - new Date(a.renewal_date));
-      subscription = subs[0] || null;
-      plans = store.plans || [];
-      if (subscription && typeof subscription.plan_id === 'string') {
-        const p = plans.find((x) => String(x._id) === String(subscription.plan_id));
-        subscription = { ...subscription, plan_id: p || null };
-      }
-      invoices = (store.subscriptionInvoices || []).filter((i) => String(i.tenant_id) === String(orgId));
-      seatsUsed = (store.orgMembers || []).filter((m) => String(m.tenant_id) === String(orgId) && m.is_active).length || 1;
-      monthlyInvoicesUsed = (store.orders || []).filter((o) => String(o.tenant_id) === String(orgId)).length;
-    }
+    const [tenant, rawSub, plans, invoices, seatsUsed, monthlyInvoicesUsed] = await Promise.all([
+      basePrisma.tenant.findUnique({ where: { id: orgId } }),
+      basePrisma.subscription.findFirst({
+        where: { tenant_id: orgId },
+        orderBy: { renewal_date: 'desc' },
+        include: { plan: true },
+      }),
+      basePrisma.plan.findMany({
+        where: { is_active: true },
+        orderBy: { price: 'asc' },
+      }),
+      basePrisma.subscriptionInvoice.findMany({
+        where: { tenant_id: orgId },
+        orderBy: { issued_at: 'desc' },
+      }),
+      basePrisma.orgMember.count({ where: { tenant_id: orgId, is_active: true } }),
+      basePrisma.order.count({ where: { tenant_id: orgId, createdAt: { gte: monthStart } } }),
+    ]);
+
+    const subscription = rawSub
+      ? mapRecord(rawSub, {
+          plan_id: rawSub.plan ? mapRecord(rawSub.plan) : rawSub.plan_id,
+        })
+      : null;
 
     const daysRemaining = subscription?.renewal_date
       ? Math.ceil((new Date(subscription.renewal_date).getTime() - Date.now()) / 86400000)
@@ -483,15 +479,20 @@ exports.getBillingOverview = async (req, res) => {
 
     return res.json({
       success: true,
-      organization: tenant,
+      organization: mapRecord(tenant),
       subscription,
-      plans,
-      invoices,
+      plans: mapRecord(plans),
+      invoices: mapRecord(invoices),
       usage: {
-        seatsUsed,
+        seatsUsed: seatsUsed || 1,
         seatLimit: (subscription?.plan_id?.max_users || 5) + (subscription?.addon_extra_seats || 0),
         monthlyInvoicesUsed,
-        monthlyInvoiceLimit: subscription?.plan_id?.name === 'Enterprise' ? 10000 : subscription?.plan_id?.name === 'Growth' ? 2000 : 500,
+        monthlyInvoiceLimit:
+          subscription?.plan_id?.name === 'Enterprise'
+            ? 10000
+            : subscription?.plan_id?.name === 'Growth'
+            ? 2000
+            : 500,
         daysRemaining,
       },
     });
@@ -502,7 +503,11 @@ exports.getBillingOverview = async (req, res) => {
 
 exports.activateOrRenewPlan = async (req, res) => {
   try {
-    const orgId = req.tenantId;
+    const orgId = await resolveOrgId(req);
+    if (!orgId) {
+      return res.status(400).json({ success: false, message: 'Organization context required.' });
+    }
+
     const {
       plan_id,
       billing_cycle = 'monthly',
@@ -511,141 +516,120 @@ exports.activateOrRenewPlan = async (req, res) => {
       payment_ref = `SHJ-PAY-${Date.now().toString().slice(-6)}`,
     } = req.body;
 
-    const SAHAJO_STATE_CODE = '27'; // Maharashtra
+    const cleanCycle = VALID_BILLING_CYCLES.has(billing_cycle) ? billing_cycle : 'monthly';
+    const extraSeats = Math.max(0, Number(addon_extra_seats) || 0);
+    const dbPaymentMode = toDbSubscriptionPaymentMode(payment_mode);
+    const cleanPaymentRef = payment_ref ? String(payment_ref).trim() : '';
+
+    const SAHAJO_STATE_CODE = '27';
     const now = new Date();
-    const durationDays = billing_cycle === 'yearly' ? 365 : billing_cycle === 'quarterly' ? 90 : 30;
-    const extraSeatPrice = Number(addon_extra_seats) * (billing_cycle === 'yearly' ? 1990 : 199);
+    const durationDays = cleanCycle === 'yearly' ? 365 : cleanCycle === 'quarterly' ? 90 : 30;
+    const extraSeatPrice = extraSeats * (cleanCycle === 'yearly' ? 1990 : 199);
 
-    let plan = null;
-    let tenant = null;
-    let newSub = null;
-    let invoice = null;
+    const { plan, newSub, invoice } = await basePrisma.$transaction(async (tx) => {
+      const tenant = await tx.tenant.findUnique({ where: { id: orgId } });
+      const selectedPlan =
+        plan_id && isValidUuid(String(plan_id))
+          ? await tx.plan.findUnique({ where: { id: String(plan_id).trim() } })
+          : await tx.plan.findFirst();
 
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
-      tenant = await Tenant.findById(orgId);
-      plan = plan_id ? await Plan.findById(plan_id) : await Plan.findOne({});
-      if (!tenant || !plan) return res.status(404).json({ success: false, message: 'Organization or Plan not found' });
+      if (!tenant || !selectedPlan) {
+        throw new HttpError(404, 'Organization or Plan not found');
+      }
 
+      const planPrice = toNumber(selectedPlan.price, 0);
       const basePrice =
-        billing_cycle === 'yearly'
-          ? Math.round(Number(plan.price) * 10) // 2 months free on yearly
-          : billing_cycle === 'quarterly'
-            ? Math.round(Number(plan.price) * 3)
-            : Number(plan.price);
+        cleanCycle === 'yearly'
+          ? Math.round(planPrice * 10)
+          : cleanCycle === 'quarterly'
+          ? Math.round(planPrice * 3)
+          : planPrice;
 
-      const subtotal = basePrice + extraSeatPrice;
+      const subtotal = round2(basePrice + extraSeatPrice);
       const orgStateCode = tenant.state_code || '27';
       const isSameState = orgStateCode === SAHAJO_STATE_CODE;
       const cgst = isSameState ? Math.round(subtotal * 0.09) : 0;
       const sgst = isSameState ? Math.round(subtotal * 0.09) : 0;
       const igst = !isSameState ? Math.round(subtotal * 0.18) : 0;
-      const totalAmount = subtotal + cgst + sgst + igst;
+      const totalAmount = round2(subtotal + cgst + sgst + igst);
 
-      const latestSub = await Subscription.findOne({ tenant_id: orgId }).sort({ renewal_date: -1 });
-      const baseDate = latestSub?.renewal_date && new Date(latestSub.renewal_date) > now ? new Date(latestSub.renewal_date) : now;
+      const latestSub = await tx.subscription.findFirst({
+        where: { tenant_id: orgId },
+        orderBy: { renewal_date: 'desc' },
+      });
+      const baseDate =
+        latestSub?.renewal_date && new Date(latestSub.renewal_date) > now
+          ? new Date(latestSub.renewal_date)
+          : now;
       const renewalDate = new Date(baseDate.getTime() + durationDays * 86400000);
 
-      newSub = await Subscription.create({
-        tenant_id: orgId,
-        plan_id: plan._id,
-        amount_paid: totalAmount,
-        start_date: now,
-        renewal_date: renewalDate,
-        grace_period_days: 3,
-        addon_extra_seats: Number(addon_extra_seats) || 0,
-        billing_cycle,
-        payment_status: 'paid',
-        payment_mode,
-        transaction_ref: payment_ref,
-        notes: `Self-serve ${billing_cycle} activation (${plan.name})`,
+      const createdSub = await tx.subscription.create({
+        data: {
+          tenant_id: orgId,
+          plan_id: selectedPlan.id,
+          amount_paid: totalAmount,
+          start_date: now,
+          renewal_date: renewalDate,
+          grace_period_days: 3,
+          addon_extra_seats: extraSeats,
+          billing_cycle: cleanCycle,
+          payment_status: 'paid',
+          payment_mode: dbPaymentMode,
+          transaction_ref: cleanPaymentRef,
+          notes: `Self-serve ${cleanCycle} activation (${selectedPlan.name})`,
+        },
+        include: { plan: true },
       });
 
-      tenant.status = 'active';
-      await tenant.save();
-
-      const invCount = (await SubscriptionInvoice.countDocuments()) + 1;
-      const invNumber = `SHJ-${now.getFullYear()}-${String(invCount).padStart(4, '0')}`;
-
-      invoice = await SubscriptionInvoice.create({
-        invoice_number: invNumber,
-        tenant_id: orgId,
-        subscription_id: newSub._id,
-        plan_name: `${plan.name}${addon_extra_seats > 0 ? ` + ${addon_extra_seats} Seats` : ''}`,
-        billing_cycle,
-        subtotal,
-        cgst_amount: cgst,
-        sgst_amount: sgst,
-        igst_amount: igst,
-        total_amount: totalAmount,
-        gstin_customer: tenant.gst_number || '',
-        state_code: orgStateCode,
-        sac_code: '998314',
-        payment_status: 'paid',
-        payment_mode,
-        payment_ref,
-        issued_at: now,
+      await tx.tenant.update({
+        where: { id: orgId },
+        data: { status: 'active' },
       });
-    } else {
-      tenant = (store.tenants || []).find((t) => String(t._id) === String(orgId));
-      plan = (store.plans || []).find((p) => String(p._id) === String(plan_id)) || store.plans[0];
-      const basePrice = billing_cycle === 'yearly' ? Math.round(Number(plan.price) * 10) : Number(plan.price);
-      const subtotal = basePrice + extraSeatPrice;
-      const isSameState = (tenant?.state_code || '27') === SAHAJO_STATE_CODE;
-      const cgst = isSameState ? Math.round(subtotal * 0.09) : 0;
-      const sgst = isSameState ? Math.round(subtotal * 0.09) : 0;
-      const igst = !isSameState ? Math.round(subtotal * 0.18) : 0;
-      const totalAmount = subtotal + cgst + sgst + igst;
-      const renewalDate = new Date(now.getTime() + durationDays * 86400000);
 
-      newSub = {
-        _id: `sub_${Date.now()}`,
-        tenant_id: String(orgId),
-        plan_id: plan._id,
-        amount_paid: totalAmount,
-        start_date: now,
-        renewal_date: renewalDate,
-        grace_period_days: 3,
-        addon_extra_seats: Number(addon_extra_seats) || 0,
-        billing_cycle,
-        payment_status: 'paid',
-        payment_mode,
-        transaction_ref: payment_ref,
-      };
-      store.subscriptions.unshift(newSub);
-      if (tenant) tenant.status = 'active';
+      const invCount = (await tx.subscriptionInvoice.count()) + 1;
+      let invNumber = `SHJ-${now.getFullYear()}-${String(invCount).padStart(4, '0')}`;
+      const invCollision = await tx.subscriptionInvoice.findUnique({ where: { invoice_number: invNumber } });
+      if (invCollision) {
+        invNumber = `SHJ-${now.getFullYear()}-${Date.now().toString().slice(-5)}${Math.floor(10 + Math.random() * 90)}`;
+      }
 
-      const invCount = (store.subscriptionInvoices?.length || 0) + 1;
-      invoice = {
-        _id: `sinv_${Date.now()}`,
-        invoice_number: `SHJ-${now.getFullYear()}-${String(invCount).padStart(4, '0')}`,
-        tenant_id: String(orgId),
-        subscription_id: newSub._id,
-        plan_name: `${plan.name}${addon_extra_seats > 0 ? ` + ${addon_extra_seats} Seats` : ''}`,
-        billing_cycle,
-        subtotal,
-        cgst_amount: cgst,
-        sgst_amount: sgst,
-        igst_amount: igst,
-        total_amount: totalAmount,
-        gstin_customer: tenant?.gst_number || '',
-        state_code: tenant?.state_code || '27',
-        sac_code: '998314',
-        payment_status: 'paid',
-        payment_mode,
-        payment_ref,
-        issued_at: now,
-      };
-      store.subscriptionInvoices.unshift(invoice);
-    }
+      const createdInv = await tx.subscriptionInvoice.create({
+        data: {
+          invoice_number: invNumber,
+          tenant_id: orgId,
+          subscription_id: createdSub.id,
+          plan_name: `${selectedPlan.name}${extraSeats > 0 ? ` + ${extraSeats} Seats` : ''}`,
+          billing_cycle: cleanCycle,
+          subtotal,
+          cgst_amount: cgst,
+          sgst_amount: sgst,
+          igst_amount: igst,
+          total_amount: totalAmount,
+          gstin_customer: tenant.gst_number || '',
+          state_code: orgStateCode,
+          sac_code: '998314',
+          payment_status: 'paid',
+          payment_mode: payment_mode || 'UPI',
+          payment_ref: cleanPaymentRef,
+          issued_at: now,
+        },
+      });
+
+      return { plan: selectedPlan, newSub: createdSub, invoice: createdInv };
+    });
 
     await logAuditEvent({
       orgId,
       actor: getActor(req),
       actionType: 'PLAN_CHANGE',
       entityType: 'subscription',
-      entityId: newSub._id,
-      summary: `Activated ${plan.name} (${billing_cycle}) — Invoice ${invoice.invoice_number}`,
-      newData: { plan: plan.name, total_amount: invoice.total_amount, invoice_number: invoice.invoice_number },
+      entityId: newSub.id,
+      summary: `Activated ${plan.name} (${cleanCycle}) — Invoice ${invoice.invoice_number}`,
+      newData: {
+        plan: plan.name,
+        total_amount: toNumber(invoice.total_amount),
+        invoice_number: invoice.invoice_number,
+      },
       ipAddress: req.ip,
     });
 
@@ -654,35 +638,43 @@ exports.activateOrRenewPlan = async (req, res) => {
       category: 'billing',
       priority: 'high',
       title: 'Subscription Renewed & GST Invoice Ready',
-      message: `${plan.name} plan activated. GST Invoice ${invoice.invoice_number} (₹${invoice.total_amount}) is ready to download.`,
+      message: `${plan.name} plan activated. GST Invoice ${invoice.invoice_number} (₹${toNumber(invoice.total_amount)}) is ready to download.`,
       actionUrl: '/dashboard/settings/billing',
     });
 
-    return res.json({ success: true, subscription: newSub, invoice });
+    return res.json({
+      success: true,
+      subscription: mapRecord(newSub, { plan_id: newSub.plan ? mapRecord(newSub.plan) : newSub.plan_id }),
+      invoice: mapRecord(invoice),
+    });
   } catch (err) {
+    if (err instanceof HttpError) {
+      return res.status(err.status).json({ success: false, message: err.message });
+    }
     return res.status(500).json({ success: false, message: err.message });
   }
 };
 
 exports.updateOrgProfile = async (req, res) => {
   try {
-    const orgId = req.tenantId;
-    const { company_name, legal_name, gst_number, pan, address, state_code } = req.body;
-
-    let updated = null;
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
-      updated = await Tenant.findByIdAndUpdate(
-        orgId,
-        { company_name, legal_name, gst_number, pan, address, state_code },
-        { new: true }
-      ).lean();
-    } else {
-      const t = (store.tenants || []).find((x) => String(x._id) === String(orgId));
-      if (t) {
-        Object.assign(t, { company_name, legal_name, gst_number, pan, address, state_code });
-        updated = t;
-      }
+    const orgId = await resolveOrgId(req);
+    if (!orgId) {
+      return res.status(404).json({ success: false, message: 'Organization not found' });
     }
+
+    const { company_name, legal_name, gst_number, pan, address, state_code } = req.body;
+    const data = {};
+    if (company_name !== undefined && String(company_name).trim() !== '') data.company_name = String(company_name).trim();
+    if (legal_name !== undefined) data.legal_name = String(legal_name).trim();
+    if (gst_number !== undefined) data.gst_number = String(gst_number).trim();
+    if (pan !== undefined) data.pan = String(pan).trim();
+    if (address !== undefined) data.address = String(address).trim();
+    if (state_code !== undefined && String(state_code).trim() !== '') data.state_code = String(state_code).trim();
+
+    const updated = await basePrisma.tenant.update({
+      where: { id: orgId },
+      data,
+    });
 
     await logAuditEvent({
       orgId,
@@ -691,60 +683,81 @@ exports.updateOrgProfile = async (req, res) => {
       entityType: 'settings',
       entityId: orgId,
       summary: 'Updated organization GSTIN & billing profile',
-      newData: { company_name, gst_number, state_code },
+      newData: { company_name: updated.company_name, gst_number: updated.gst_number, state_code: updated.state_code },
       ipAddress: req.ip,
     });
 
-    return res.json({ success: true, organization: updated });
+    return res.json({ success: true, organization: mapRecord(updated) });
   } catch (err) {
+    if (err.code === 'P2025') {
+      return res.status(404).json({ success: false, message: 'Organization not found' });
+    }
     return res.status(500).json({ success: false, message: err.message });
   }
 };
 
 // ============================================================================
-// STAGE 5: IMMUTABLE AUDIT LOGS
+// IMMUTABLE AUDIT LOGS
 // ============================================================================
 exports.getAuditLogs = async (req, res) => {
   try {
-    const orgId = req.tenantId;
-    const { entityType = 'all', actionType = 'all', actorName = '', startDate = '', endDate = '' } = req.query;
-
-    let logs = [];
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
-      const filter = { tenant_id: orgId };
-      if (entityType !== 'all') filter.entity_type = entityType;
-      if (actionType !== 'all') filter.action_type = actionType;
-      if (actorName.trim()) filter.actor_name = { $regex: actorName.trim(), $options: 'i' };
-      if (startDate || endDate) {
-        filter.created_at = {};
-        if (startDate) filter.created_at.$gte = new Date(startDate);
-        if (endDate) filter.created_at.$lte = new Date(`${endDate}T23:59:59.999Z`);
-      }
-      logs = await AuditLog.find(filter).sort({ created_at: -1 }).limit(300).lean();
-    } else {
-      logs = (store.auditLogs || []).filter((l) => String(l.tenant_id) === String(orgId));
+    const orgId = await resolveOrgId(req);
+    if (!orgId) {
+      return res.json({ success: true, logs: [] });
     }
 
-    return res.json({ success: true, logs });
+    const { entityType = 'all', actionType = 'all', actorName = '', startDate = '', endDate = '' } = req.query;
+    const where = { tenant_id: orgId };
+
+    if (entityType && entityType !== 'all') where.entity_type = entityType;
+    if (actionType && actionType !== 'all') where.action_type = actionType;
+    if (actorName && String(actorName).trim()) {
+      where.actor_name = { contains: String(actorName).trim(), mode: 'insensitive' };
+    }
+    if ((startDate && String(startDate).trim()) || (endDate && String(endDate).trim())) {
+      const createdAt = {};
+      if (startDate && String(startDate).trim()) {
+        const s = new Date(startDate);
+        if (!isNaN(s.getTime())) createdAt.gte = s;
+      }
+      if (endDate && String(endDate).trim()) {
+        const e = new Date(`${String(endDate).trim()}T23:59:59.999Z`);
+        if (!isNaN(e.getTime())) createdAt.lte = e;
+      }
+      if (Object.keys(createdAt).length > 0) where.created_at = createdAt;
+    }
+
+    const logs = await basePrisma.auditLog.findMany({
+      where,
+      orderBy: { created_at: 'desc' },
+      take: 300,
+    });
+
+    return res.json({ success: true, logs: mapRecord(logs) });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
 };
 
 // ============================================================================
-// STAGE 6: SMART NOTIFICATION CENTER
+// SMART NOTIFICATION CENTER
 // ============================================================================
 exports.getNotifications = async (req, res) => {
   try {
-    const orgId = req.tenantId;
-    let notifications = [];
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
-      notifications = await Notification.find({ tenant_id: orgId }).sort({ created_at: -1 }).limit(100).lean();
-    } else {
-      notifications = (store.notifications || []).filter((n) => String(n.tenant_id) === String(orgId));
+    const orgId = await resolveOrgId(req);
+    if (!orgId) {
+      return res.json({ success: true, notifications: [], unreadCount: 0 });
     }
-    const unreadCount = notifications.filter((n) => !n.is_read).length;
-    return res.json({ success: true, notifications, unreadCount });
+
+    const notifications = await basePrisma.notification.findMany({
+      where: { tenant_id: orgId },
+      orderBy: { created_at: 'desc' },
+      take: 100,
+    });
+
+    const mapped = mapRecord(notifications);
+    const unreadCount = mapped.filter((n) => !n.is_read).length;
+    return res.json({ success: true, notifications: mapped, unreadCount });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -752,14 +765,20 @@ exports.getNotifications = async (req, res) => {
 
 exports.markNotificationRead = async (req, res) => {
   try {
-    const orgId = req.tenantId;
+    const orgId = await resolveOrgId(req);
     const { id } = req.params;
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(id)) {
-      await Notification.updateOne({ _id: id, tenant_id: orgId }, { is_read: true });
-    } else {
-      const n = (store.notifications || []).find((x) => String(x._id) === String(id));
-      if (n) n.is_read = true;
+    if (!orgId || !isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Notification not found' });
     }
+
+    const result = await basePrisma.notification.updateMany({
+      where: { id: String(id).trim(), tenant_id: orgId },
+      data: { is_read: true },
+    });
+    if (result.count === 0) {
+      return res.status(404).json({ success: false, message: 'Notification not found' });
+    }
+
     return res.json({ success: true });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
@@ -768,14 +787,16 @@ exports.markNotificationRead = async (req, res) => {
 
 exports.markAllNotificationsRead = async (req, res) => {
   try {
-    const orgId = req.tenantId;
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
-      await Notification.updateMany({ tenant_id: orgId, is_read: false }, { is_read: true });
-    } else {
-      (store.notifications || []).forEach((n) => {
-        if (String(n.tenant_id) === String(orgId)) n.is_read = true;
-      });
+    const orgId = await resolveOrgId(req);
+    if (!orgId) {
+      return res.json({ success: true });
     }
+
+    await basePrisma.notification.updateMany({
+      where: { tenant_id: orgId, is_read: false },
+      data: { is_read: true },
+    });
+
     return res.json({ success: true });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
@@ -783,18 +804,22 @@ exports.markAllNotificationsRead = async (req, res) => {
 };
 
 // ============================================================================
-// STAGE 7: MAKER-CHECKER APPROVAL WORKFLOW
+// MAKER-CHECKER APPROVAL WORKFLOW
 // ============================================================================
 exports.getApprovals = async (req, res) => {
   try {
-    const orgId = req.tenantId;
-    let approvals = [];
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
-      approvals = await ApprovalRequest.find({ tenant_id: orgId }).sort({ created_at: -1 }).limit(100).lean();
-    } else {
-      approvals = (store.approvalRequests || []).filter((a) => String(a.tenant_id) === String(orgId));
+    const orgId = await resolveOrgId(req);
+    if (!orgId) {
+      return res.json({ success: true, approvals: [] });
     }
-    return res.json({ success: true, approvals });
+
+    const approvals = await basePrisma.approvalRequest.findMany({
+      where: { tenant_id: orgId },
+      orderBy: { created_at: 'desc' },
+      take: 100,
+    });
+
+    return res.json({ success: true, approvals: mapRecord(approvals) });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -802,37 +827,29 @@ exports.getApprovals = async (req, res) => {
 
 exports.createApprovalRequest = async (req, res) => {
   try {
-    const orgId = req.tenantId;
-    const { action_type, entity_type, entity_id = '', payload = {}, requested_by_name } = req.body;
-    const actor = getActor(req);
-
-    let approval = null;
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
-      approval = await ApprovalRequest.create({
-        tenant_id: orgId,
-        requested_by: actor.memberId && mongoose.Types.ObjectId.isValid(actor.memberId) ? actor.memberId : null,
-        requested_by_name: requested_by_name || actor.name,
-        action_type,
-        entity_type,
-        entity_id: String(entity_id),
-        payload,
-        status: 'pending',
-      });
-    } else {
-      approval = {
-        _id: `apr_${Date.now()}`,
-        tenant_id: String(orgId),
-        requested_by_name: requested_by_name || actor.name,
-        action_type,
-        entity_type,
-        entity_id: String(entity_id),
-        payload,
-        status: 'pending',
-        created_at: new Date(),
-      };
-      store.approvalRequests = store.approvalRequests || [];
-      store.approvalRequests.unshift(approval);
+    const orgId = await resolveOrgId(req);
+    if (!orgId) {
+      return res.status(400).json({ success: false, message: 'Organization context required.' });
     }
+
+    const { action_type, entity_type, entity_id = '', payload = {}, requested_by_name } = req.body;
+    if (!action_type || !entity_type) {
+      return res.status(400).json({ success: false, message: 'action_type and entity_type are required.' });
+    }
+
+    const actor = getActor(req);
+    const approval = await basePrisma.approvalRequest.create({
+      data: {
+        tenant_id: orgId,
+        requested_by: actor.memberId && isValidUuid(String(actor.memberId)) ? String(actor.memberId).trim() : null,
+        requested_by_name: requested_by_name || actor.name,
+        action_type: String(action_type),
+        entity_type: String(entity_type),
+        entity_id: entity_id ? String(entity_id) : '',
+        payload: payload && typeof payload === 'object' ? payload : {},
+        status: 'pending',
+      },
+    });
 
     await createNotification({
       orgId,
@@ -843,7 +860,7 @@ exports.createApprovalRequest = async (req, res) => {
       actionUrl: '/dashboard/notifications',
     });
 
-    return res.status(201).json({ success: true, approval });
+    return res.status(201).json({ success: true, approval: mapRecord(approval) });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -851,30 +868,86 @@ exports.createApprovalRequest = async (req, res) => {
 
 exports.approveRequest = async (req, res) => {
   try {
-    const orgId = req.tenantId;
+    const orgId = await resolveOrgId(req);
     const { id } = req.params;
-    const actor = getActor(req);
-    let approval = null;
-
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(id)) {
-      approval = await ApprovalRequest.findOne({ _id: id, tenant_id: orgId });
-      if (!approval) return res.status(404).json({ success: false, message: 'Approval request not found' });
-      approval.status = 'approved';
-      approval.reviewed_by_name = actor.name;
-      approval.reviewed_at = new Date();
-      await approval.save();
-
-      // Execute queued sensitive action if applicable
-      if (approval.action_type === 'DELETE_INVOICE' && mongoose.Types.ObjectId.isValid(approval.entity_id)) {
-        await Order.deleteOne({ _id: approval.entity_id, tenant_id: orgId });
-      }
-    } else {
-      approval = (store.approvalRequests || []).find((a) => String(a._id) === String(id));
-      if (!approval) return res.status(404).json({ success: false, message: 'Approval request not found' });
-      approval.status = 'approved';
-      approval.reviewed_by_name = actor.name;
-      approval.reviewed_at = new Date();
+    if (!orgId || !isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Approval request not found' });
     }
+
+    const actor = getActor(req);
+
+    const approval = await basePrisma.$transaction(async (tx) => {
+      const existing = await tx.approvalRequest.findFirst({
+        where: { id: String(id).trim(), tenant_id: orgId },
+      });
+      if (!existing) {
+        throw new HttpError(404, 'Approval request not found');
+      }
+      if (String(existing.status).toLowerCase() !== 'pending') {
+        throw new HttpError(400, 'Approval request has already been processed');
+      }
+
+      const claim = await tx.approvalRequest.updateMany({
+        where: { id: existing.id, tenant_id: orgId, status: 'pending' },
+        data: {
+          status: 'approved',
+          reviewed_by: actor.memberId && isValidUuid(String(actor.memberId)) ? String(actor.memberId).trim() : null,
+          reviewed_by_name: actor.name,
+          reviewed_at: new Date(),
+        },
+      });
+      if (claim.count === 0) {
+        throw new HttpError(400, 'Approval request has already been processed');
+      }
+
+      if (existing.action_type === 'DELETE_INVOICE' && isValidUuid(existing.entity_id)) {
+        const order = await tx.order.findFirst({
+          where: { id: existing.entity_id, tenant_id: orgId },
+          include: { items: true },
+        });
+        if (order) {
+          const allocCount = await tx.paymentAllocation.count({ where: { orderId: order.id } });
+          if (allocCount > 0) {
+            throw new HttpError(
+              400,
+              'Cannot delete invoice with linked payment allocations. Reverse payment receipt first.'
+            );
+          }
+
+          for (const item of order.items || []) {
+            if (item.productId && isValidUuid(item.productId)) {
+              const qty = toNumber(item.quantity, 0);
+              if (qty > 0) {
+                await tx.product.updateMany({
+                  where: { id: item.productId, tenant_id: orgId },
+                  data: { stockQuantity: { increment: qty } },
+                });
+              }
+            }
+          }
+
+          const balDue = round2(toNumber(order.balanceDue, 0));
+          if (balDue > 0 && isValidUuid(order.partyId)) {
+            await tx.party.updateMany({
+              where: { id: order.partyId, tenant_id: orgId },
+              data: { currentBalance: { decrement: balDue } },
+            });
+          }
+
+          await tx.transaction.deleteMany({
+            where: {
+              tenant_id: orgId,
+              partyId: order.partyId,
+              referenceId: { in: [order.orderNumber, `SETTLE-${order.orderNumber}`] },
+            },
+          });
+
+          await tx.order.delete({ where: { id: order.id } });
+        }
+      }
+
+      return tx.approvalRequest.findUnique({ where: { id: existing.id } });
+    });
 
     await logAuditEvent({
       orgId,
@@ -887,35 +960,46 @@ exports.approveRequest = async (req, res) => {
       ipAddress: req.ip,
     });
 
-    return res.json({ success: true, approval });
+    return res.json({ success: true, approval: mapRecord(approval) });
   } catch (err) {
+    if (err instanceof HttpError) {
+      return res.status(err.status).json({ success: false, message: err.message });
+    }
+    if (err.code === 'P2003') {
+      return res.status(400).json({ success: false, message: 'Referenced record cannot be deleted cleanly.' });
+    }
     return res.status(500).json({ success: false, message: err.message });
   }
 };
 
 exports.rejectRequest = async (req, res) => {
   try {
-    const orgId = req.tenantId;
+    const orgId = await resolveOrgId(req);
     const { id } = req.params;
-    const actor = getActor(req);
-    let approval = null;
-
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(id)) {
-      approval = await ApprovalRequest.findOneAndUpdate(
-        { _id: id, tenant_id: orgId },
-        { status: 'rejected', reviewed_by_name: actor.name, reviewed_at: new Date() },
-        { new: true }
-      );
-    } else {
-      approval = (store.approvalRequests || []).find((a) => String(a._id) === String(id));
-      if (approval) {
-        approval.status = 'rejected';
-        approval.reviewed_by_name = actor.name;
-        approval.reviewed_at = new Date();
-      }
+    if (!orgId || !isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Approval request not found' });
     }
 
-    if (!approval) return res.status(404).json({ success: false, message: 'Approval request not found' });
+    const actor = getActor(req);
+    const existing = await basePrisma.approvalRequest.findFirst({
+      where: { id: String(id).trim(), tenant_id: orgId },
+    });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Approval request not found' });
+    }
+    if (String(existing.status).toLowerCase() !== 'pending') {
+      return res.status(400).json({ success: false, message: 'Approval request has already been processed' });
+    }
+
+    const approval = await basePrisma.approvalRequest.update({
+      where: { id: existing.id },
+      data: {
+        status: 'rejected',
+        reviewed_by: actor.memberId && isValidUuid(String(actor.memberId)) ? String(actor.memberId).trim() : null,
+        reviewed_by_name: actor.name,
+        reviewed_at: new Date(),
+      },
+    });
 
     await logAuditEvent({
       orgId,
@@ -927,7 +1011,7 @@ exports.rejectRequest = async (req, res) => {
       ipAddress: req.ip,
     });
 
-    return res.json({ success: true, approval });
+    return res.json({ success: true, approval: mapRecord(approval) });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }

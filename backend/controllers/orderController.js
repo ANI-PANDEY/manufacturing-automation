@@ -254,7 +254,7 @@ const createOrder = async (req, res) => {
             debit: 0,
             credit: cleanPaidAmount,
             paymentMode: 'CASH',
-            referenceId: orderNumber,
+            referenceId: `SETTLE-${orderNumber}`,
             notes: `Initial payment received for invoice #${orderNumber}`,
           },
         });

@@ -1,11 +1,11 @@
-const mongoose = require('mongoose');
-const Notification = require('../models/Notification');
-const store = require('../utils/inMemoryStore');
+const { basePrisma } = require('../config/db');
+const { isValidUuid, mapRecord } = require('../utils/prismaHelpers');
 
-const isDbReady = () => mongoose.connection && mongoose.connection.readyState === 1;
+const VALID_CATEGORIES = new Set(['billing', 'team', 'inventory', 'approval', 'system']);
+const VALID_PRIORITIES = new Set(['low', 'medium', 'high']);
 
 /**
- * Reusable helper to create real-time in-app notifications for an organization.
+ * Reusable helper to create real-time in-app notifications in PostgreSQL.
  */
 const createNotification = async ({
   orgId,
@@ -15,30 +15,32 @@ const createNotification = async ({
   title,
   message,
   actionUrl = '/dashboard',
+  tx = null,
 }) => {
   try {
-    if (!orgId) return null;
-    const entry = {
-      tenant_id: mongoose.Types.ObjectId.isValid(orgId) ? new mongoose.Types.ObjectId(orgId) : orgId,
-      recipient_member_id:
-        recipientMemberId && mongoose.Types.ObjectId.isValid(recipientMemberId) ? recipientMemberId : null,
-      category,
-      priority,
-      title,
-      message,
-      action_url: actionUrl,
-      is_read: false,
-      created_at: new Date(),
-    };
+    if (!orgId || !isValidUuid(String(orgId))) return null;
 
-    if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
-      return await Notification.create(entry);
-    } else {
-      store.notifications = store.notifications || [];
-      const memEntry = { _id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, ...entry, tenant_id: String(orgId) };
-      store.notifications.unshift(memEntry);
-      return memEntry;
-    }
+    const cleanCategory = VALID_CATEGORIES.has(category) ? category : 'system';
+    const cleanPriority = VALID_PRIORITIES.has(priority) ? priority : 'medium';
+    const client = tx || basePrisma;
+
+    const created = await client.notification.create({
+      data: {
+        tenant_id: String(orgId).trim(),
+        recipient_member_id:
+          recipientMemberId && isValidUuid(String(recipientMemberId))
+            ? String(recipientMemberId).trim()
+            : null,
+        category: cleanCategory,
+        priority: cleanPriority,
+        title: title || 'System Notification',
+        message: message || '',
+        action_url: actionUrl || '/dashboard',
+        is_read: false,
+      },
+    });
+
+    return mapRecord(created);
   } catch (err) {
     console.warn('[Notification Warning]:', err.message);
     return null;
