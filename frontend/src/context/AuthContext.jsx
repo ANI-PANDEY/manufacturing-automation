@@ -291,7 +291,8 @@ export const AuthProvider = ({ children }) => {
       }
       setLoading(false);
       const errMsg = err.response?.data?.message || 'Unable to connect to server. Please try again.';
-      return { success: false, message: errMsg };
+      const errCode = err.response?.data?.code || null;
+      return { success: false, code: errCode, message: errMsg };
     }
   };
 

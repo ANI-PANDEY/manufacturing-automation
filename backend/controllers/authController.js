@@ -270,7 +270,8 @@ exports.login = async (req, res, next) => {
     if (computedHash !== user.passwordHash) {
       return res.status(401).json({
         success: false,
-        message: 'Invalid email or password combination.',
+        code: 'INVALID_PASSWORD',
+        message: 'Incorrect password. Please check your password and try again.',
       });
     }
 
