@@ -173,7 +173,7 @@ const LoginPage = () => {
         {/* Header Branding */}
         <div className="text-center mb-6">
           <img
-            src="/sahajo-icon.png"
+            src="/sahajo-icon.png?v=2"
             alt="Sahajo Logo"
             className="w-14 h-14 rounded-2xl object-cover shadow-lg shadow-sky-500/25 mx-auto mb-3 border border-slate-700/60"
           />

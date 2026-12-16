@@ -47,7 +47,7 @@ const SuperAdminLayout = ({ darkMode, toggleTheme }) => {
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
           <img
-            src="/sahajo-icon.png"
+            src="/sahajo-icon.png?v=2"
             alt="Sahajo"
             className="w-9 h-9 rounded-xl object-cover shadow-md shadow-indigo-500/30 border border-slate-700/60 shrink-0"
           />

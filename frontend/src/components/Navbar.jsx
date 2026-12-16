@@ -108,7 +108,7 @@ const Navbar = ({
 
               {/* Sahajo Brand Logo */}
               <img
-                src="/sahajo-icon.png"
+                src="/sahajo-icon.png?v=2"
                 alt="Sahajo"
                 className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover shadow-md shadow-indigo-500/20 shrink-0 border border-slate-200/40 dark:border-slate-700/60"
               />
