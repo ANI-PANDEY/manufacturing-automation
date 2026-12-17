@@ -223,15 +223,14 @@ const Navbar = ({
               {user?.subscription && (
                 <div
                   className="hidden xl:inline-flex items-center space-x-1.5 h-9 px-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold shrink-0 whitespace-nowrap"
-                  title={`Plan: ${user.subscription?.plan_id?.name || 'Active'} | Next Renewal: ${
-                    user.subscription?.renewal_date
-                      ? new Date(user.subscription.renewal_date).toLocaleDateString('en-IN', {
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                        })
-                      : 'N/A'
-                  }`}
+                  title={`Plan: ${user.subscription?.plan_id?.name || 'Active'} | Next Renewal: ${user.subscription?.renewal_date
+                    ? new Date(user.subscription.renewal_date).toLocaleDateString('en-IN', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    })
+                    : 'N/A'
+                    }`}
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                   <span>{user.subscription?.plan_id?.name || 'Plan'}</span>
@@ -506,8 +505,8 @@ const Navbar = ({
                       key={item.id}
                       onClick={() => handleMobileNav(item.id)}
                       className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-xs font-bold transition text-left ${isActive
-                          ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
+                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                     >
                       <ItemIcon className={`w-4 h-4 ${isActive ? 'text-white' : item.color}`} />

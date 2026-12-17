@@ -296,35 +296,185 @@ export const exportLedgerToExcel = (ledgerData, companyName = 'Manufacturing ERP
   const { party, openingBalance = 0, closingBalance = 0, totalDebit = 0, totalCredit = 0, ledger = [] } = ledgerData;
   const safeCompanyName = (typeof companyName === 'string' && companyName.trim()) ? companyName.trim() : 'Manufacturing ERP Enterprise';
 
-  const rows = (ledger || []).map((item) => ({
-    'Date': item.date ? new Date(item.date).toLocaleDateString('en-IN') : '-',
-    'System Entry Date': item.entryDate ? new Date(item.entryDate).toLocaleDateString('en-IN') : '-',
-    'Transaction Type': item.type || '-',
-    'Reference / Invoice No': item.refNo || '-',
-    'Debit (₹)': item.debit || 0,
-    'Credit (₹)': item.credit || 0,
-    'Remaining Balance (₹)': item.remainingBalance || 0,
-    'Payment Mode / Notes': item.notes || '-',
-  }));
-
-  const worksheet = XLSX.utils.json_to_sheet(rows);
-
-  // Prepend Summary Headers
-  XLSX.utils.sheet_add_aoa(worksheet, [
+  const summaryRows = [
     ['ISSUED BY (ENTERPRISE)', safeCompanyName],
     ['PARTY NAME', party?.name || 'N/A'],
     ['GSTIN', party?.gstin || 'N/A'],
-    ['OPENING BALANCE (₹)', openingBalance],
-    ['TOTAL DEBIT / SALES (₹)', totalDebit],
-    ['TOTAL CREDIT / RECEIVED (₹)', totalCredit],
-    ['CLOSING BALANCE DUE (₹)', closingBalance],
+    ['OPENING BALANCE (INR)', Number(openingBalance) || 0],
+    ['TOTAL DEBIT / SALES (INR)', Number(totalDebit) || 0],
+    ['TOTAL CREDIT / RECEIVED (INR)', Number(totalCredit) || 0],
+    ['CLOSING BALANCE DUE (INR)', Number(closingBalance) || 0],
     [],
-  ], { origin: 'A1' });
+  ];
+
+  const tableHeader = [
+    'Date',
+    'System Entry Date',
+    'Transaction Type',
+    'Reference / Invoice No',
+    'Debit (INR)',
+    'Credit (INR)',
+    'Remaining Balance (INR)',
+    'Payment Mode / Notes',
+  ];
+
+  const tableRows = (ledger || []).map((item) => [
+    item.date ? new Date(item.date).toLocaleDateString('en-IN') : '-',
+    item.entryDate ? new Date(item.entryDate).toLocaleDateString('en-IN') : '-',
+    item.type || '-',
+    item.refNo || '-',
+    Number(item.debit) || 0,
+    Number(item.credit) || 0,
+    Number(item.remainingBalance) || 0,
+    item.notes || '-',
+  ]);
+
+  const worksheet = XLSX.utils.aoa_to_sheet([...summaryRows, tableHeader, ...tableRows]);
+  worksheet['!cols'] = [
+    { wch: 14 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 24 },
+    { wch: 15 },
+    { wch: 15 },
+    { wch: 22 },
+    { wch: 38 },
+  ];
 
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Party_Ledger');
 
   XLSX.writeFile(workbook, `Ledger_${party?.name ? party.name.replace(/\s+/g, '_') : 'Export'}.xlsx`);
+};
+
+export const exportInvoiceToExcel = (order, companyName = 'Manufacturing ERP Enterprise', upiId = '') => {
+  if (!order) return;
+  const safeCompanyName = (typeof companyName === 'string' && companyName.trim()) ? companyName.trim() : 'Manufacturing ERP Enterprise';
+  const invoiceDate = order.orderDate
+    ? new Date(order.orderDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+    : '-';
+  const items = order.items || [];
+  const totalBags = items.reduce((s, it) => s + (Number(it.bags) || 0), 0);
+  const totalQty = Math.round((items.reduce((s, it) => s + (Number(it.quantity) || 0), 0) + Number.EPSILON) * 100) / 100;
+
+  const sheetData = [
+    [safeCompanyName.toUpperCase(), '', '', '', '', '', ''],
+    ['TAX INVOICE / B2B DISPATCH BILL', '', '', '', '', '', ''],
+    [],
+    ['Invoice Number', order.orderNumber || '-', '', '', 'Invoice Date', invoiceDate, ''],
+    ['Payment Status', order.paymentStatus || 'UNPAID', '', '', 'UPI ID', upiId || 'N/A', ''],
+    [],
+    ['BILLED TO (PARTY DETAILS)', '', '', '', 'ISSUED BY', safeCompanyName, ''],
+    ['Party Name', order.party?.name || 'N/A', '', '', 'GSTIN', order.party?.gstin || 'N/A', ''],
+    ['Phone', order.party?.phone ? `+91 ${order.party.phone.replace(/\D/g, '').slice(-10)}` : 'N/A', '', '', 'Address', order.party?.address || 'N/A', ''],
+    [],
+    ['#', 'Item / Product Name', 'Bags / Pcs', 'Qty / Bag (kg)', 'Total Wt / Qty', 'Unit Rate (INR)', 'Subtotal (INR)'],
+    ...items.map((item, idx) => [
+      idx + 1,
+      item.productName || item.product?.productName || 'Goods Item',
+      Number(item.bags) > 0 ? Number(item.bags) : 0,
+      Number(item.qtyPerBag) > 0 ? Number(item.qtyPerBag) : 0,
+      `${Number(item.quantity) || 0} ${item.unit || 'Kg'}`,
+      Number(item.unitPrice) || 0,
+      Number(item.subtotal || (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0)) || 0,
+    ]),
+    ['', 'TOTAL DISPATCH', totalBags > 0 ? totalBags : '-', '-', `${totalQty} Kg`, '', Number(order.subtotalAmount) || 0],
+    [],
+    ['', '', '', '', '', 'Subtotal (INR)', Number(order.subtotalAmount) || 0],
+    ['', '', '', '', '', `GST (${order.taxRate || 18}%)`, Number(order.taxAmount) || 0],
+    ['', '', '', '', '', 'Total Bill Amount (INR)', Number(order.totalAmount) || 0],
+    ['', '', '', '', '', 'Amount Paid (INR)', Number(order.paidAmount) || 0],
+    ['', '', '', '', '', 'Balance Due (INR)', Number(order.balanceDue) || 0],
+    [],
+    ['Dispatch Notes', order.dispatchNotes || 'Goods dispatched in good condition.', '', '', '', '', ''],
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(sheetData);
+  ws['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } },
+    { s: { r: 6, c: 0 }, e: { r: 6, c: 3 } },
+    { s: { r: 20, c: 1 }, e: { r: 20, c: 6 } },
+  ];
+  ws['!cols'] = [
+    { wch: 16 },
+    { wch: 30 },
+    { wch: 14 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 22 },
+    { wch: 18 },
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Tax_Invoice');
+  XLSX.writeFile(wb, `Invoice_${order.orderNumber || 'Bill'}.xlsx`);
+};
+
+export const exportHistoricalBillToExcel = (billData, companyName = 'Manufacturing ERP Enterprise') => {
+  if (!billData) return;
+  const safeCompanyName = (typeof companyName === 'string' && companyName.trim()) ? companyName.trim() : 'Manufacturing ERP Enterprise';
+  const party = billData.party || billData.partyId || {};
+  const items = billData.items || [];
+  const billNumber = billData.billNumber || billData.orderNumber || 'HIST-BILL';
+  const formattedDate = billData.date
+    ? new Date(billData.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+    : '-';
+  const totalBags = items.reduce((sum, it) => sum + (Number(it.bags) || 0), 0);
+  const totalWeight = Math.round((items.reduce((sum, it) => sum + (Number(it.totalWeight) || 0), 0) + Number.EPSILON) * 100) / 100;
+  const subTotal = Number(billData.subTotal || billData.totalAmount || 0);
+  const paymentReceived = Number(billData.paymentReceived || billData.paidAmount || 0);
+  const balanceDue = Number(billData.balanceDue !== undefined ? billData.balanceDue : subTotal - paymentReceived);
+  const paymentStatus = billData.paymentStatus || (balanceDue <= 0 ? 'PAID' : paymentReceived > 0 ? 'PARTIAL' : 'UNPAID');
+
+  const sheetData = [
+    [safeCompanyName.toUpperCase(), '', '', '', '', '', ''],
+    ['TAX INVOICE / REGISTER BILL STATEMENT', '', '', '', '', '', ''],
+    [],
+    ['Invoice Reference', `#${billNumber}`, '', '', 'Date of Issue', formattedDate, ''],
+    ['Payment Status', paymentStatus, '', '', 'Issued By', safeCompanyName, ''],
+    [],
+    ['Party Name', party.name || 'Valued Customer', '', '', 'GSTIN', party.gstin || 'N/A', ''],
+    ['Phone', party.phone ? `+91 ${party.phone.replace(/\D/g, '').slice(-10)}` : 'N/A', '', '', 'Address', party.address || 'N/A', ''],
+    [],
+    ['#', 'Particulars / Description', 'Bags / Pcs', 'Qty / Bag (kg)', 'Total Wt (kg)', 'Rate (INR/kg)', 'Amount (INR)'],
+    ...items.map((it, idx) => [
+      idx + 1,
+      it.description || 'Goods Item',
+      Number(it.bags) > 0 ? Number(it.bags) : 0,
+      Number(it.qtyPerBag) > 0 ? Number(it.qtyPerBag) : 0,
+      Number(it.totalWeight) || 0,
+      Number(it.rate) || 0,
+      Number(it.amount) || 0,
+    ]),
+    ['', 'TOTAL DISPATCH', totalBags > 0 ? totalBags : '-', '-', totalWeight, '', subTotal],
+    [],
+    ['', '', '', '', '', 'Subtotal Amount (INR)', subTotal],
+    ['', '', '', '', '', 'Payment Received (INR)', paymentReceived],
+    ['', '', '', '', '', 'Balance Due (INR)', balanceDue],
+    [],
+    ['Notes', billData.notes || 'Goods dispatched in good condition.', '', '', '', '', ''],
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(sheetData);
+  ws['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } },
+    { s: { r: 17, c: 1 }, e: { r: 17, c: 6 } },
+  ];
+  ws['!cols'] = [
+    { wch: 16 },
+    { wch: 30 },
+    { wch: 14 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 22 },
+    { wch: 18 },
+  ];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Invoice_Bill');
+  XLSX.writeFile(wb, `Bill_${billNumber}.xlsx`);
 };
 
 export const exportInvoiceToPDF = (order, companyName = 'Manufacturing ERP Enterprise', upiId = '') => {

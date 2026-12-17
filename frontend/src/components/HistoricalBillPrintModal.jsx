@@ -12,8 +12,9 @@ import {
   Clock,
   AlertCircle,
   FileText,
+  FileSpreadsheet,
 } from 'lucide-react';
-import { formatCurrency, exportHistoricalBillToPDF } from '../utils/exportUtils';
+import { formatCurrency, exportHistoricalBillToPDF, exportHistoricalBillToExcel } from '../utils/exportUtils';
 import { useAuth } from '../context/AuthContext';
 const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
   const { user } = useAuth();
@@ -44,6 +45,10 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
 
   const handleDownloadPDF = () => {
     exportHistoricalBillToPDF(billData, user?.companyName || 'Manufacturing ERP Enterprise');
+  };
+
+  const handleDownloadExcel = () => {
+    exportHistoricalBillToExcel(billData, user?.companyName || 'Manufacturing ERP Enterprise');
   };
 
   return (
@@ -77,6 +82,15 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
             </button>
 
             <button
+              onClick={handleDownloadExcel}
+              className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-black text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition active:scale-95"
+              title="Download Excel invoice (.xlsx)"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>Excel</span>
+            </button>
+
+            <button
               onClick={handlePrint}
               className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-black text-white bg-indigo-600 hover:bg-indigo-500 shadow-md shadow-indigo-600/25 transition active:scale-95"
             >
@@ -94,7 +108,7 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
         </div>
 
         {/* Printable Invoice Document Body */}
-        <div ref={printRef} className="p-6 sm:p-8 overflow-y-auto space-y-6 text-slate-900 dark:text-slate-100 print:p-0 print:text-black">
+        <div id="printable-historical-bill" ref={printRef} className="p-6 sm:p-8 overflow-y-auto space-y-6 text-slate-900 dark:text-slate-100 print:p-0 print:bg-white print:text-black print:space-y-4">
           {/* Top Banner: Company Info & Bill Details */}
           <div className="flex flex-col sm:flex-row justify-between items-start gap-4 border-b-2 border-slate-200 dark:border-slate-800 pb-5">
             <div>
@@ -299,6 +313,14 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
           >
             <Download className="w-4 h-4" />
             <span>Download PDF</span>
+          </button>
+
+          <button
+            onClick={handleDownloadExcel}
+            className="inline-flex items-center space-x-2 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 font-bold text-xs px-5 py-2.5 rounded-xl transition active:scale-95"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>Download Excel</span>
           </button>
 
           <button

@@ -298,11 +298,10 @@ const LoginPage = () => {
                     key={feat.id}
                     type="button"
                     onClick={() => setActiveFeatureId(feat.id)}
-                    className={`flex items-center gap-2 px-3 py-2.5 rounded-xl text-left text-[11px] font-bold border transition cursor-pointer ${
-                      isActive
-                        ? 'bg-slate-900 text-white border-slate-900 shadow-md shadow-slate-900/15'
-                        : 'bg-white text-slate-600 border-slate-200 hover:border-cyan-300 hover:text-slate-900'
-                    }`}
+                    className={`flex items-center gap-2 px-3 py-2.5 rounded-xl text-left text-[11px] font-bold border transition cursor-pointer ${isActive
+                      ? 'bg-slate-900 text-white border-slate-900 shadow-md shadow-slate-900/15'
+                      : 'bg-white text-slate-600 border-slate-200 hover:border-cyan-300 hover:text-slate-900'
+                      }`}
                   >
                     <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-cyan-300' : 'text-slate-400'}`} />
                     <span className="truncate">{feat.label}</span>
@@ -367,33 +366,30 @@ const LoginPage = () => {
             <button
               type="button"
               onClick={() => switchMode('login')}
-              className={`py-2 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${
-                authMode === 'login'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
+              className={`py-2 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${authMode === 'login'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-500 hover:text-slate-800'
+                }`}
             >
               Sign In
             </button>
             <button
               type="button"
               onClick={() => switchMode('register')}
-              className={`py-2 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${
-                authMode === 'register'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
+              className={`py-2 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${authMode === 'register'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-500 hover:text-slate-800'
+                }`}
             >
               Sign Up
             </button>
             <button
               type="button"
               onClick={() => switchMode('forgot')}
-              className={`py-2 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${
-                authMode === 'forgot'
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
+              className={`py-2 rounded-xl text-[11px] font-extrabold transition cursor-pointer ${authMode === 'forgot'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-500 hover:text-slate-800'
+                }`}
             >
               Reset PIN
             </button>
@@ -484,11 +480,10 @@ const LoginPage = () => {
                       }
                     }}
                     placeholder="username (gets @sahajo.com) or email"
-                    className={`${inputBaseClass} ${
-                      errorCode === 'USER_NOT_FOUND'
-                        ? 'border-rose-400 bg-rose-50/40 focus:border-rose-500 focus:ring-rose-500/20'
-                        : ''
-                    }`}
+                    className={`${inputBaseClass} ${errorCode === 'USER_NOT_FOUND'
+                      ? 'border-rose-400 bg-rose-50/40 focus:border-rose-500 focus:ring-rose-500/20'
+                      : ''
+                      }`}
                     required
                   />
                 </div>
@@ -518,11 +513,10 @@ const LoginPage = () => {
                       }
                     }}
                     placeholder="••••••••"
-                    className={`w-full bg-slate-50 border rounded-xl pl-10 pr-10 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 transition ${
-                      errorCode === 'INVALID_PASSWORD'
-                        ? 'border-rose-400 bg-rose-50/40 focus:border-rose-500 focus:ring-rose-500/20'
-                        : 'border-slate-200 focus:border-cyan-500 focus:ring-cyan-500/20'
-                    }`}
+                    className={`w-full bg-slate-50 border rounded-xl pl-10 pr-10 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 transition ${errorCode === 'INVALID_PASSWORD'
+                      ? 'border-rose-400 bg-rose-50/40 focus:border-rose-500 focus:ring-rose-500/20'
+                      : 'border-slate-200 focus:border-cyan-500 focus:ring-cyan-500/20'
+                      }`}
                     required
                   />
                   <button
