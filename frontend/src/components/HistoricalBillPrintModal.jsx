@@ -73,34 +73,9 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
 
           <div className="flex items-center space-x-2">
             <button
-              onClick={handleDownloadPDF}
-              className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-black text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition active:scale-95"
-              title="Download high-resolution PDF invoice"
-            >
-              <Download className="w-4 h-4" />
-              <span>Download PDF</span>
-            </button>
-
-            <button
-              onClick={handleDownloadExcel}
-              className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-black text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition active:scale-95"
-              title="Download Excel invoice (.xlsx)"
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              <span>Excel</span>
-            </button>
-
-            <button
-              onClick={handlePrint}
-              className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-black text-white bg-indigo-600 hover:bg-indigo-500 shadow-md shadow-indigo-600/25 transition active:scale-95"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Print</span>
-            </button>
-
-            <button
               onClick={onClose}
-              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-white transition"
+              title="Close Preview"
+              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-white transition cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
