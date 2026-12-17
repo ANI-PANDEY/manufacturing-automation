@@ -108,9 +108,9 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
         </div>
 
         {/* Printable Invoice Document Body */}
-        <div id="printable-historical-bill" ref={printRef} className="p-6 sm:p-8 overflow-y-auto space-y-6 text-slate-900 dark:text-slate-100 print:p-0 print:bg-white print:text-black print:space-y-4">
+        <div id="printable-historical-bill" ref={printRef} className="p-6 sm:p-8 overflow-y-auto space-y-6 text-slate-900 dark:text-slate-100 print:p-0 print:bg-white print:text-black print:space-y-3">
           {/* Top Banner: Company Info & Bill Details */}
-          <div className="flex flex-col sm:flex-row justify-between items-start gap-4 border-b-2 border-slate-200 dark:border-slate-800 pb-5">
+          <div className="flex flex-col sm:flex-row print:flex-row justify-between items-start gap-4 border-b-2 border-slate-200 dark:border-slate-800 pb-5 print:pb-3">
             <div>
               <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 block mb-1">
                 ORIGINAL TAX INVOICE / REGISTER BILL
@@ -128,7 +128,7 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
               )}
             </div>
 
-            <div className="sm:text-right bg-slate-50 dark:bg-slate-800/40 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700/60 min-w-[200px]">
+            <div className="sm:text-right print:text-right bg-slate-50 dark:bg-slate-800/40 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700/60 min-w-[200px] print:bg-slate-50 print:border-slate-200">
               <span className="text-[10px] font-bold text-slate-400 uppercase block">Invoice Reference</span>
               <span className="text-base font-black font-mono text-indigo-600 dark:text-indigo-400 block">
                 #{billNumber}
@@ -142,7 +142,7 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
           </div>
 
           {/* Customer / Billed To Info */}
-          <div className="bg-slate-50/70 dark:bg-slate-800/30 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row justify-between gap-4">
+          <div className="bg-slate-50/70 dark:bg-slate-800/30 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row print:flex-row justify-between gap-4 print:bg-slate-50 print:border-slate-200 print:p-3">
             <div>
               <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block mb-1">
                 BILLED TO / CUSTOMER DETAILS
@@ -167,7 +167,7 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
               )}
             </div>
 
-            <div className="sm:text-right flex flex-col justify-end">
+            <div className="sm:text-right print:text-right flex flex-col justify-end">
               <span className="text-[10px] font-bold text-slate-400 uppercase block">Payment Status</span>
               <div className="mt-1">
                 {paymentStatus === 'PAID' && (
@@ -245,8 +245,8 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
           </div>
 
           {/* Bottom Summary Totals & Calculations */}
-          <div className="flex flex-col sm:flex-row justify-between items-start gap-6 pt-2">
-            <div className="text-xs text-slate-500 dark:text-slate-400 space-y-1 max-w-sm">
+          <div className="flex flex-col sm:flex-row print:flex-row justify-between items-start gap-6 print:gap-4 pt-2 break-inside-avoid">
+            <div className="text-xs text-slate-500 dark:text-slate-400 space-y-1 max-w-sm print:flex-1">
               <span className="text-[10px] font-bold text-slate-400 uppercase block">Notes & Dispatches</span>
               <p className="bg-slate-50 dark:bg-slate-800/30 p-3 rounded-xl border border-slate-200 dark:border-slate-800 italic">
                 {billData.notes || 'Goods dispatched in good condition as per historical pen-and-paper register.'}
@@ -257,7 +257,7 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
             </div>
 
             {/* Financial Breakdown Table */}
-            <div className="w-full sm:w-80 space-y-2 bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-xs font-mono">
+            <div className="w-full sm:w-80 print:w-72 space-y-2 bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 text-xs font-mono print:bg-slate-50 print:border-slate-200 print:p-3">
               <div className="flex justify-between text-slate-600 dark:text-slate-400">
                 <span>Total Quantity:</span>
                 <span className="font-bold text-slate-800 dark:text-slate-200">
@@ -283,16 +283,16 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
           </div>
 
           {/* Signatures Footer */}
-          <div className="pt-10 flex justify-between items-end text-xs text-slate-500 border-t border-slate-200 dark:border-slate-800">
+          <div className="pt-10 print:pt-4 flex justify-between items-end text-xs text-slate-500 border-t border-slate-200 dark:border-slate-800 break-inside-avoid">
             <div>
               <p className="font-semibold text-slate-700 dark:text-slate-300">Customer Acceptance</p>
-              <div className="w-36 border-b border-slate-400 dark:border-slate-600 mt-8"></div>
+              <div className="w-36 border-b border-slate-400 dark:border-slate-600 mt-8 print:mt-6"></div>
               <p className="text-[10px] text-slate-400 mt-1">Signature / Stamp</p>
             </div>
 
             <div className="text-right">
               <p className="font-semibold text-slate-700 dark:text-slate-300">For {user?.companyName || 'Enterprise'}</p>
-              <div className="w-36 border-b border-slate-400 dark:border-slate-600 mt-8 ml-auto"></div>
+              <div className="w-36 border-b border-slate-400 dark:border-slate-600 mt-8 print:mt-6 ml-auto"></div>
               <p className="text-[10px] text-slate-400 mt-1">Authorized Signatory</p>
             </div>
           </div>

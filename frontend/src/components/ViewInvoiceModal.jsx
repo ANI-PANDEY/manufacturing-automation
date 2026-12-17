@@ -133,7 +133,7 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
         <div id="printable-invoice" className="p-6 sm:p-8 overflow-y-auto custom-scrollbar space-y-6 bg-slate-50 dark:bg-slate-950 print:p-0 print:bg-white print:text-slate-900 print:overflow-visible print:space-y-4">
           
           {/* Company Brand & Bill Reference Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="flex flex-col sm:flex-row print:flex-row sm:items-center print:items-center justify-between gap-4 p-5 print:p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm print:shadow-none print:bg-white print:border-slate-300">
             <div className="space-y-1">
               <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-800">
                 OFFICIAL B2B TAX INVOICE
@@ -142,7 +142,7 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
               <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">Industry: {activePreset.name}</p>
             </div>
 
-            <div className="text-left sm:text-right space-y-1">
+            <div className="text-left sm:text-right print:text-right space-y-1">
               <span
                 className={`inline-flex items-center space-x-1 text-xs font-extrabold px-3 py-1 rounded-full border ${
                   order.paymentStatus === 'PAID'
@@ -167,7 +167,7 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
           </div>
 
           {/* Customer / Party Billed Info Box */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 text-xs">
             <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-1.5 shadow-sm">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
                 <Building2 className="w-3.5 h-3.5 text-indigo-500" /> Billed Enterprise / Issuer
@@ -303,9 +303,9 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
           )}
 
           {/* Financial Totals Calculation Box */}
-          <div className="flex flex-col sm:flex-row justify-between items-start gap-4 break-inside-avoid">
+          <div className="flex flex-col sm:flex-row print:flex-row justify-between items-start gap-4 break-inside-avoid">
             {/* Dispatch Notes */}
-            <div className="flex-1 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-1 shadow-sm">
+            <div className="flex-1 bg-white dark:bg-slate-900 p-4 print:p-3 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-1 shadow-sm print:shadow-none print:bg-white print:border-slate-300">
               <span className="text-[11px] font-bold text-slate-400 uppercase flex items-center gap-1">
                 <Truck className="w-3.5 h-3.5 text-sky-500" /> Dispatch & Delivery Remarks
               </span>
@@ -313,7 +313,7 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
             </div>
 
             {/* Bill Summary Calculations */}
-            <div className="w-full sm:w-72 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs shadow-sm">
+            <div className="w-full sm:w-72 print:w-72 bg-white dark:bg-slate-900 p-4 print:p-3 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs shadow-sm print:shadow-none print:bg-white print:border-slate-300">
               <div className="flex justify-between text-slate-500 dark:text-slate-400">
                 <span>Subtotal Amount</span>
                 <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">{formatCurrency(order.subtotalAmount)}</span>
