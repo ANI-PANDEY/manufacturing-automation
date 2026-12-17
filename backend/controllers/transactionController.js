@@ -1,30 +1,45 @@
-const mongoose = require('mongoose');
-const Transaction = require('../models/Transaction');
-const Party = require('../models/Party');
-const Order = require('../models/Order');
-const PaymentTransaction = require('../models/PaymentTransaction');
-const store = require('../utils/inMemoryStore');
+const { basePrisma } = require('../config/db');
+const {
+  isValidUuid,
+  toNumber,
+  mapRecord,
+  buildCaseInsensitiveSearch,
+  buildTenantWhere,
+} = require('../utils/prismaHelpers');
 const { round2 } = require('../utils/mathUtils');
+const {
+  updatePayment,
+  deletePayment,
+  getPaymentById,
+  allocatePaymentToOrders,
+  normalizePaymentMode,
+  resolveActorIds,
+  parseOptionalDate,
+} = require('./paymentController');
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
 
 /**
  * @desc Record an incoming payment against a party and reflect in Bahi-Khata ledger
  * @route POST /api/transactions/receive-payment
  */
 const receivePayment = async (req, res) => {
-  const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-  const userFilter = req.userFilter || {};
-  const userId = mongoose.Types.ObjectId.isValid(req.userId)
-    ? new mongoose.Types.ObjectId(req.userId)
-    : req.userId;
-
   try {
     const {
       partyId,
       amount,
-      amountPaid, // Support both field names
+      amountPaid,
       paymentMode = 'CASH',
       referenceId,
       referenceNo,
+      allocationType = 'FIFO',
+      targetOrderId,
+      orderId,
       notes,
       date,
       paymentDate,
@@ -33,7 +48,7 @@ const receivePayment = async (req, res) => {
     const rawAmount = amount !== undefined ? amount : amountPaid;
     const parsedAmount = round2(Number(rawAmount));
 
-    if (!partyId) {
+    if (!partyId || !String(partyId).trim()) {
       return res.status(400).json({ success: false, message: 'Party ID is required' });
     }
 
@@ -44,157 +59,108 @@ const receivePayment = async (req, res) => {
       });
     }
 
-    // Validate Payment Mode
-    const validModes = ['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE'];
-    const cleanMode = String(paymentMode).trim().toUpperCase();
-    const finalPaymentMode = validModes.includes(cleanMode) ? cleanMode : 'CASH';
-
-    // Find party
-    let party = null;
-    const isValidPartyId = isDbConnected && mongoose.Types.ObjectId.isValid(partyId);
-
-    if (isValidPartyId) {
-      party = await Party.findOne({ _id: partyId, ...userFilter });
-    }
-    if (!party) {
-      party = store.parties.find(
-        (p) => (p._id === partyId || p._id?.toString() === partyId) && (req.isDemoAdmin || p.user === req.userId)
-      );
-    }
-
-    if (!party) {
+    if (!isValidUuid(partyId)) {
       return res.status(404).json({ success: false, message: 'Party / Customer not found' });
     }
 
-    const txDate = date || paymentDate ? new Date(date || paymentDate) : new Date();
-    const refCode = referenceId || referenceNo || `RCP-${Date.now().toString().slice(-6)}`;
-    const txNotes = notes ? String(notes).trim() : `Payment received via ${finalPaymentMode}`;
+    const cleanPartyId = String(partyId).trim();
+    const finalPaymentMode = normalizePaymentMode(paymentMode, 'CASH');
+    const txDate = parseOptionalDate(date || paymentDate, new Date());
+    const rawRef = referenceId !== undefined && String(referenceId).trim() !== '' ? referenceId : referenceNo;
+    const refCode =
+      rawRef && String(rawRef).trim()
+        ? String(rawRef).trim()
+        : `RCP-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+    const txNotes = notes && String(notes).trim() ? String(notes).trim() : `Payment received via ${finalPaymentMode}`;
+    const cleanAllocType = String(allocationType).toUpperCase() === 'SPECIFIC_ORDER' ? 'SPECIFIC_ORDER' : 'FIFO';
+    const resolvedTargetOrderId = targetOrderId || orderId || null;
+    const { tenant_id, userId } = resolveActorIds(req);
 
-    // 1. Create Ledger Transaction (Credit = Client ne jama kiya)
-    const transactionPayload = {
-      user: userId,
-      partyId: party._id || party.id,
-      date: txDate,
-      type: 'PAYMENT_RECEIVED',
-      debit: 0,
-      credit: parsedAmount,
-      paymentMode: finalPaymentMode,
-      referenceId: refCode,
-      notes: txNotes,
-    };
-
-    let newTransaction = null;
-    if (isDbConnected) {
-      const txDoc = new Transaction(transactionPayload);
-      await txDoc.save();
-      newTransaction = txDoc.toObject();
-    } else {
-      newTransaction = {
-        _id: `tx_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-        ...transactionPayload,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      if (!Array.isArray(store.transactions)) store.transactions = [];
-      store.transactions.unshift(newTransaction);
-    }
-
-    // 2. Update Party Running Balance
-    // Reducing outstanding balance: currentBalance = currentBalance - amount
-    party.currentBalance = round2((party.currentBalance || 0) - parsedAmount);
-    if (isDbConnected && typeof party.save === 'function') {
-      await party.save();
-    }
-    const memParty = store.parties.find((p) => (p._id || p.id)?.toString() === (party._id || party.id)?.toString());
-    if (memParty) {
-      memParty.currentBalance = round2(party.currentBalance);
-    }
-
-    // 3. FIFO Reconcile with open orders (if any) to keep dispatches in sync
-    let openOrders = [];
-    if (isDbConnected && isValidPartyId) {
-      openOrders = await Order.find({
-        party: party._id,
-        paymentStatus: { $in: ['UNPAID', 'PARTIAL'] },
-        ...userFilter,
-      }).sort({ orderDate: 1 });
-    } else {
-      openOrders = store.orders
-        .filter(
-          (o) =>
-            (o.party?._id || o.party)?.toString() === (party._id || party.id)?.toString() &&
-            ['UNPAID', 'PARTIAL'].includes(o.paymentStatus)
-        )
-        .sort((a, b) => new Date(a.orderDate) - new Date(b.orderDate));
-    }
-
-    let unallocated = parsedAmount;
-    const allocations = [];
-
-    for (const ord of openOrders) {
-      if (unallocated <= 0) break;
-      const due = round2(ord.balanceDue || 0);
-      if (due <= 0) continue;
-
-      const alloc = round2(Math.min(unallocated, due));
-      ord.paidAmount = round2((ord.paidAmount || 0) + alloc);
-      ord.balanceDue = round2(due - alloc);
-      ord.paymentStatus = ord.balanceDue <= 0 ? 'PAID' : 'PARTIAL';
-
-      if (isDbConnected && typeof ord.save === 'function') {
-        await ord.save();
-      }
-
-      allocations.push({
-        order: ord._id,
-        orderNumber: ord.orderNumber,
-        amountAllocated: alloc,
+    const outcome = await basePrisma.$transaction(async (tx) => {
+      const party = await tx.party.findFirst({
+        where: buildTenantWhere(req, { id: cleanPartyId }),
       });
 
-      unallocated = round2(unallocated - alloc);
-    }
-
-    // 4. Create mirror record in PaymentTransaction model for backward compatibility
-    try {
-      const receiptPayload = {
-        user: userId,
-        receiptNumber: refCode,
-        party: party._id || party.id,
-        paymentDate: txDate,
-        amountPaid: parsedAmount,
-        paymentMode: finalPaymentMode,
-        referenceNo: refCode,
-        allocationType: 'FIFO',
-        allocations,
-        notes: txNotes,
-      };
-
-      if (isDbConnected) {
-        await PaymentTransaction.create(receiptPayload);
-      } else {
-        store.payments.unshift({
-          _id: `pay_${Date.now()}`,
-          ...receiptPayload,
-          createdAt: new Date(),
-        });
+      if (!party) {
+        throw new HttpError(404, 'Party / Customer not found');
       }
-    } catch (e) {
-      console.warn('[PaymentTransaction mirror sync non-fatal warning]:', e.message);
-    }
+
+      const newTransaction = await tx.transaction.create({
+        data: {
+          userId,
+          tenant_id,
+          partyId: party.id,
+          date: txDate,
+          type: 'PAYMENT_RECEIVED',
+          debit: 0,
+          credit: parsedAmount,
+          paymentMode: finalPaymentMode,
+          referenceId: refCode,
+          notes: txNotes,
+        },
+      });
+
+      const updatedParty = await tx.party.update({
+        where: { id: party.id },
+        data: {
+          currentBalance: { decrement: parsedAmount },
+        },
+      });
+
+      const allocations = await allocatePaymentToOrders(tx, req, party.id, parsedAmount, {
+        allocationType: cleanAllocType,
+        targetOrderId:
+          resolvedTargetOrderId && String(resolvedTargetOrderId).trim() !== ''
+            ? resolvedTargetOrderId
+            : null,
+      });
+
+      await tx.paymentTransaction.create({
+        data: {
+          userId,
+          tenant_id,
+          receiptNumber: refCode,
+          partyId: party.id,
+          paymentDate: txDate,
+          entryDate: new Date(),
+          amountPaid: parsedAmount,
+          paymentMode: finalPaymentMode,
+          referenceNo: refCode,
+          allocationType: cleanAllocType,
+          notes: txNotes,
+          ...(allocations.length > 0 ? { allocations: { create: allocations } } : {}),
+        },
+      });
+
+      return {
+        newTransaction,
+        updatedParty,
+        allocations: allocations.map((a) => ({
+          order: a.orderId,
+          orderId: a.orderId,
+          orderNumber: a.orderNumber,
+          amountAllocated: a.amountAllocated,
+        })),
+      };
+    });
 
     return res.status(201).json({
       success: true,
-      message: `Payment of ₹${parsedAmount.toLocaleString('en-IN')} received successfully from ${party.name}`,
-      transaction: newTransaction,
+      message: `Payment of ₹${parsedAmount.toLocaleString('en-IN')} received successfully from ${outcome.updatedParty.name}`,
+      transaction: mapRecord(outcome.newTransaction),
       party: {
-        _id: party._id || party.id,
-        name: party.name,
-        currentBalance: round2(party.currentBalance),
+        _id: outcome.updatedParty.id,
+        id: outcome.updatedParty.id,
+        name: outcome.updatedParty.name,
+        currentBalance: round2(toNumber(outcome.updatedParty.currentBalance, 0)),
       },
-      allocations,
+      allocations: outcome.allocations,
     });
   } catch (error) {
-    console.error('Error in receivePayment:', error);
+    if (error instanceof HttpError) {
+      return res.status(error.status).json({ success: false, message: error.message });
+    }
+    console.error('Error in receivePayment (transactionController):', error);
     return res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -204,27 +170,77 @@ const receivePayment = async (req, res) => {
  * @route GET /api/transactions/party/:partyId
  */
 const getPartyTransactions = async (req, res) => {
-  const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-  const userFilter = req.userFilter || {};
-  const { partyId } = req.params;
-
   try {
-    let transactions = [];
-    if (isDbConnected && mongoose.Types.ObjectId.isValid(partyId)) {
-      transactions = await Transaction.find({ partyId, ...userFilter }).sort({ date: 1, createdAt: 1 });
-    } else {
-      transactions = (store.transactions || []).filter(
-        (t) => (t.partyId?._id || t.partyId)?.toString() === partyId
-      );
+    const { partyId } = req.params;
+    if (!isValidUuid(partyId)) {
+      return res.status(404).json({ success: false, message: 'Party not found' });
     }
 
-    return res.json({ success: true, count: transactions.length, transactions });
+    const { type, paymentMode, startDate, endDate, search } = req.query || {};
+    const extra = { partyId: String(partyId).trim() };
+
+    if (type && String(type).trim() && String(type).toUpperCase() !== 'ALL') {
+      const cleanType = String(type).trim().toUpperCase();
+      if (['OPENING_BALANCE', 'INVOICE', 'PAYMENT_RECEIVED', 'PAYMENT_MADE'].includes(cleanType)) {
+        extra.type = cleanType;
+      }
+    }
+
+    if (paymentMode && String(paymentMode).trim() && String(paymentMode).toUpperCase() !== 'ALL') {
+      const cleanMode = normalizePaymentMode(paymentMode, null);
+      if (cleanMode) extra.paymentMode = cleanMode;
+    }
+
+    if ((startDate && String(startDate).trim()) || (endDate && String(endDate).trim())) {
+      const dateFilter = {};
+      if (startDate && String(startDate).trim()) {
+        const s = new Date(startDate);
+        if (!isNaN(s.getTime())) dateFilter.gte = s;
+      }
+      if (endDate && String(endDate).trim()) {
+        const e = new Date(endDate);
+        if (!isNaN(e.getTime())) {
+          e.setHours(23, 59, 59, 999);
+          dateFilter.lte = e;
+        }
+      }
+      if (Object.keys(dateFilter).length > 0) extra.date = dateFilter;
+    }
+
+    if (search && String(search).trim()) {
+      extra.OR = buildCaseInsensitiveSearch(search, ['referenceId', 'notes']);
+    }
+
+    const where = buildTenantWhere(req, extra);
+    const [transactions, agg] = await Promise.all([
+      basePrisma.transaction.findMany({
+        where,
+        orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+      }),
+      basePrisma.transaction.aggregate({
+        where,
+        _sum: { debit: true, credit: true },
+      }),
+    ]);
+
+    const totalDebit = round2(toNumber(agg?._sum?.debit, 0));
+    const totalCredit = round2(toNumber(agg?._sum?.credit, 0));
+    const mapped = mapRecord(transactions);
+
+    return res.json({
+      success: true,
+      count: mapped.length,
+      summary: {
+        totalDebit,
+        totalCredit,
+        netBalance: round2(totalDebit - totalCredit),
+      },
+      transactions: mapped,
+    });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
 };
-
-const { updatePayment, deletePayment, getPaymentById } = require('./paymentController');
 
 module.exports = {
   receivePayment,
@@ -233,4 +249,3 @@ module.exports = {
   deleteTransaction: deletePayment,
   getTransactionById: getPaymentById,
 };
-

@@ -1,9 +1,5 @@
-const mongoose = require('mongoose');
-const Party = require('../models/Party');
-const Product = require('../models/Product');
-const RawMaterial = require('../models/RawMaterial');
-const Order = require('../models/Order');
-const store = require('../utils/inMemoryStore');
+const { basePrisma } = require('../config/db');
+const { toNumber, buildTenantWhere } = require('../utils/prismaHelpers');
 const { round2 } = require('../utils/mathUtils');
 const { bulkImportParties } = require('./partyController');
 const { bulkUploadProducts, bulkImportRawMaterials } = require('./inventoryController');
@@ -15,53 +11,36 @@ const { bulkImportOrders } = require('./orderController');
  */
 const getMigrationStats = async (req, res) => {
   try {
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
+    const where = buildTenantWhere(req);
 
-    let partiesCount = 0;
-    let productsCount = 0;
-    let rawMaterialsCount = 0;
-    let ordersCount = 0;
+    const [partiesCount, productsCount, rawMaterialsCount, ordersCount, parties] = await Promise.all([
+      basePrisma.party.count({ where }),
+      basePrisma.product.count({ where }),
+      basePrisma.rawMaterial.count({ where }),
+      basePrisma.order.count({ where }),
+      basePrisma.party.findMany({
+        where,
+        select: {
+          openingBalance: true,
+          openingBalanceType: true,
+          currentBalance: true,
+        },
+      }),
+    ]);
+
     let totalOpeningBalance = 0;
     let totalReceivable = 0;
     let totalPayable = 0;
 
-    if (isDbConnected) {
-      partiesCount = await Party.countDocuments(userFilter);
-      productsCount = await Product.countDocuments(userFilter);
-      rawMaterialsCount = await RawMaterial.countDocuments(userFilter);
-      ordersCount = await Order.countDocuments(userFilter);
-
-      const parties = await Party.find(userFilter, 'openingBalance openingBalanceType currentBalance');
-      parties.forEach((p) => {
-        const ob = round2(p.openingBalance || 0);
-        if (p.openingBalanceType === 'PAYABLE') {
-          totalPayable = round2(totalPayable + ob);
-        } else {
-          totalReceivable = round2(totalReceivable + ob);
-        }
-        totalOpeningBalance = round2(totalOpeningBalance + (p.currentBalance || 0));
-      });
-    } else {
-      const userParties = store.parties.filter((p) => req.isDemoAdmin || p.user === req.userId);
-      const userProducts = store.products.filter((p) => req.isDemoAdmin || p.user === req.userId);
-      const userRm = store.rawMaterials.filter((rm) => req.isDemoAdmin || rm.user === req.userId);
-      const userOrders = store.orders.filter((o) => req.isDemoAdmin || o.user === req.userId);
-
-      partiesCount = userParties.length;
-      productsCount = userProducts.length;
-      rawMaterialsCount = userRm.length;
-      ordersCount = userOrders.length;
-
-      userParties.forEach((p) => {
-        const ob = round2(p.openingBalance || 0);
-        if (p.openingBalanceType === 'PAYABLE') {
-          totalPayable = round2(totalPayable + ob);
-        } else {
-          totalReceivable = round2(totalReceivable + ob);
-        }
-        totalOpeningBalance = round2(totalOpeningBalance + (p.currentBalance || 0));
-      });
+    for (const p of parties) {
+      const ob = round2(toNumber(p.openingBalance, 0));
+      const openType = String(p.openingBalanceType || 'RECEIVABLE').toUpperCase();
+      if (openType === 'PAYABLE' || openType === 'TO_PAY') {
+        totalPayable = round2(totalPayable + ob);
+      } else {
+        totalReceivable = round2(totalReceivable + ob);
+      }
+      totalOpeningBalance = round2(totalOpeningBalance + toNumber(p.currentBalance, 0));
     }
 
     return res.json({

@@ -1,9 +1,25 @@
-const mongoose = require('mongoose');
-const RawMaterial = require('../models/RawMaterial');
-const Product = require('../models/Product');
-const Party = require('../models/Party');
-const store = require('../utils/inMemoryStore');
+const { basePrisma } = require('../config/db');
+const {
+  isValidUuid,
+  toNumber,
+  mapRecord,
+  buildCaseInsensitiveSearch,
+  buildTenantWhere,
+} = require('../utils/prismaHelpers');
 const { round2 } = require('../utils/mathUtils');
+
+const VENDOR_SELECT = {
+  id: true,
+  name: true,
+  phone: true,
+  email: true,
+  gstin: true,
+};
+
+const resolveActorIds = (req) => ({
+  tenant_id: isValidUuid(req.tenantId) ? String(req.tenantId).trim() : null,
+  userId: isValidUuid(req.userId) ? String(req.userId).trim() : null,
+});
 
 /**
  * @desc Inward raw material from vendor
@@ -24,76 +40,78 @@ const inwardRawMaterial = async (req, res) => {
       notes,
     } = req.body;
 
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-    const userId = mongoose.Types.ObjectId.isValid(req.userId)
-      ? new mongoose.Types.ObjectId(req.userId)
-      : req.userId;
-
-    if (!materialName || !vendorId || !batchNumber || !quantityInStock || !unitPrice) {
+    if (
+      !materialName ||
+      !vendorId ||
+      !batchNumber ||
+      quantityInStock === undefined ||
+      quantityInStock === null ||
+      String(quantityInStock).trim() === '' ||
+      unitPrice === undefined ||
+      unitPrice === null ||
+      String(unitPrice).trim() === ''
+    ) {
       return res.status(400).json({
         success: false,
         message: 'Material name, Vendor, Batch number, Quantity, and Unit Price are required',
       });
     }
 
-    let vendor = null;
-    const isValidVendorObjectId = isDbConnected && mongoose.Types.ObjectId.isValid(vendorId);
+    const qtyNum = Number(quantityInStock);
+    const priceNum = Number(unitPrice);
+    if (isNaN(qtyNum) || qtyNum < 0 || isNaN(priceNum) || priceNum < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Quantity and Unit Price must be non-negative numbers',
+      });
+    }
 
-    if (isValidVendorObjectId) {
-      vendor = await Party.findOne({ _id: vendorId, ...userFilter });
+    if (!isValidUuid(vendorId)) {
+      return res.status(404).json({ success: false, message: 'Vendor party not found' });
     }
-    if (!vendor) {
-      vendor = store.parties.find(
-        (p) => (p._id === vendorId || p._id?.toString() === vendorId) && (req.isDemoAdmin || p.user === req.userId)
-      );
-    }
+
+    const vendor = await basePrisma.party.findFirst({
+      where: buildTenantWhere(req, { id: String(vendorId).trim() }),
+    });
 
     if (!vendor) {
       return res.status(404).json({ success: false, message: 'Vendor party not found' });
     }
 
-    const rawMaterialPayload = {
-      user: userId,
-      materialName: materialName.trim(),
-      category: category ? category.trim() : 'Steel & Metals',
-      vendor: vendor._id || vendorId,
-      batchNumber: batchNumber.trim(),
-      unit: unit || 'Kg',
-      quantityInStock: round2(quantityInStock),
-      unitPrice: round2(unitPrice),
-      receivedDate: receivedDate ? new Date(receivedDate) : new Date(),
-      expiryDate: expiryDate ? new Date(expiryDate) : null,
-      notes: notes ? notes.trim() : '',
-    };
+    const { tenant_id, userId } = resolveActorIds(req);
+    const cleanReceivedDate =
+      receivedDate && String(receivedDate).trim() && !isNaN(new Date(receivedDate).getTime())
+        ? new Date(receivedDate)
+        : new Date();
+    const cleanExpiryDate =
+      expiryDate && String(expiryDate).trim() && !isNaN(new Date(expiryDate).getTime())
+        ? new Date(expiryDate)
+        : null;
 
-    let rawMaterialData = null;
-
-    if (isDbConnected) {
-      const rawMaterial = new RawMaterial(rawMaterialPayload);
-      await rawMaterial.save();
-      rawMaterialData = await RawMaterial.findById(rawMaterial._id).populate('vendor', 'name phone email gstin');
-    } else {
-      rawMaterialData = {
-        _id: `rm_${Date.now()}`,
-        ...rawMaterialPayload,
-        vendor: {
-          _id: vendor._id,
-          name: vendor.name,
-          phone: vendor.phone,
-          email: vendor.email,
-          gstin: vendor.gstin,
-        },
-        createdAt: new Date(),
-      };
-    }
-
-    store.rawMaterials.unshift(rawMaterialData);
+    const rawMaterial = await basePrisma.rawMaterial.create({
+      data: {
+        userId,
+        tenant_id,
+        materialName: String(materialName).trim(),
+        category: category && String(category).trim() ? String(category).trim() : 'Steel & Metals',
+        vendorId: vendor.id,
+        batchNumber: String(batchNumber).trim(),
+        unit: unit && String(unit).trim() ? String(unit).trim() : 'Kg',
+        quantityInStock: round2(qtyNum),
+        unitPrice: round2(priceNum),
+        receivedDate: cleanReceivedDate,
+        expiryDate: cleanExpiryDate,
+        notes: notes ? String(notes).trim() : '',
+      },
+      include: {
+        vendor: { select: VENDOR_SELECT },
+      },
+    });
 
     return res.status(201).json({
       success: true,
       message: 'Raw material inward recorded successfully',
-      rawMaterial: rawMaterialData,
+      rawMaterial: mapRecord(rawMaterial),
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
@@ -106,29 +124,28 @@ const inwardRawMaterial = async (req, res) => {
  */
 const getRawMaterials = async (req, res) => {
   try {
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
+    const { search, category } = req.query || {};
+    const extra = {};
 
-    let rawMaterials = [];
-    if (isDbConnected) {
-      rawMaterials = await RawMaterial.find(userFilter)
-        .populate('vendor', 'name phone email gstin')
-        .sort({ createdAt: -1 });
-      return res.json({ success: true, count: rawMaterials.length, rawMaterials });
+    if (category && String(category).toUpperCase() !== 'ALL') {
+      extra.category = String(category).trim();
     }
 
-    // In-memory fallback: only show demo items if demo admin, otherwise empty
-    rawMaterials = store.rawMaterials
-      .filter((rm) => req.isDemoAdmin || rm.user === req.userId)
-      .map((rm) => {
-        const vendorObj = store.parties.find((p) => p._id === (rm.vendor?._id || rm.vendor));
-        return {
-          ...rm,
-          vendor: vendorObj || rm.vendor,
-        };
-      });
+    const searchOr = buildCaseInsensitiveSearch(search, ['materialName', 'batchNumber', 'category']);
+    if (searchOr.length > 0) {
+      extra.OR = searchOr;
+    }
 
-    return res.json({ success: true, count: rawMaterials.length, rawMaterials });
+    const rawMaterials = await basePrisma.rawMaterial.findMany({
+      where: buildTenantWhere(req, extra),
+      include: {
+        vendor: { select: VENDOR_SELECT },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const mapped = mapRecord(rawMaterials);
+    return res.json({ success: true, count: mapped.length, rawMaterials: mapped });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -140,17 +157,29 @@ const getRawMaterials = async (req, res) => {
  */
 const getProducts = async (req, res) => {
   try {
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
+    const { search, category, lowStock } = req.query || {};
+    const extra = {};
 
-    let products = [];
-    if (isDbConnected) {
-      products = await Product.find(userFilter).sort({ productName: 1 });
-    } else {
-      products = store.products.filter((p) => req.isDemoAdmin || p.user === req.userId);
+    if (category && String(category).toUpperCase() !== 'ALL') {
+      extra.category = String(category).trim();
     }
 
-    return res.json({ success: true, count: products.length, products });
+    const searchOr = buildCaseInsensitiveSearch(search, ['productName', 'sku', 'category']);
+    if (searchOr.length > 0) {
+      extra.OR = searchOr;
+    }
+
+    const products = await basePrisma.product.findMany({
+      where: buildTenantWhere(req, extra),
+      orderBy: { productName: 'asc' },
+    });
+
+    let mapped = mapRecord(products);
+    if (String(lowStock).toLowerCase() === 'true') {
+      mapped = mapped.filter((p) => p.stockQuantity <= p.minStockLevel);
+    }
+
+    return res.json({ success: true, count: mapped.length, products: mapped });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -163,125 +192,73 @@ const getProducts = async (req, res) => {
 const createProduct = async (req, res) => {
   try {
     const { productName, sku, category, unit, stockQuantity, unitPrice, minStockLevel } = req.body;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-    const userId = mongoose.Types.ObjectId.isValid(req.userId)
-      ? new mongoose.Types.ObjectId(req.userId)
-      : req.userId;
 
-    if (!productName || !sku || !unitPrice) {
+    if (
+      !productName ||
+      !sku ||
+      unitPrice === undefined ||
+      unitPrice === null ||
+      String(unitPrice).trim() === '' ||
+      isNaN(Number(unitPrice))
+    ) {
       return res.status(400).json({ success: false, message: 'Product name, SKU code, and Unit Price are required' });
     }
 
-    const skuUpper = sku.trim().toUpperCase();
+    const qtyNum =
+      stockQuantity !== undefined && stockQuantity !== null && String(stockQuantity).trim() !== ''
+        ? Number(stockQuantity)
+        : 0;
+    const priceNum = Number(unitPrice);
+    const minStockNum =
+      minStockLevel !== undefined &&
+      minStockLevel !== null &&
+      String(minStockLevel).trim() !== '' &&
+      !isNaN(Number(minStockLevel))
+        ? Number(minStockLevel)
+        : 10;
 
-    if (isDbConnected) {
-      let product = await Product.findOne({ sku: skuUpper, ...userFilter });
-      if (product) {
-        product.stockQuantity += Number(stockQuantity || 0);
-        product.unitPrice = round2(unitPrice);
-        await product.save();
-        return res.json({ success: true, message: 'Product stock updated', product });
-      }
+    if (isNaN(qtyNum) || qtyNum < 0 || priceNum < 0 || minStockNum < 0) {
+      return res.status(400).json({ success: false, message: 'Stock quantity and Unit Price cannot be negative' });
+    }
 
-      product = new Product({
-        user: userId,
-        productName: productName.trim(),
-        sku: skuUpper,
-        category: category ? category.trim() : 'Finished Goods',
-        unit: unit || 'Pieces',
-        stockQuantity: Number(stockQuantity || 0),
-        unitPrice: round2(unitPrice),
-        minStockLevel: Number(minStockLevel || 10),
-      });
+    const skuUpper = String(sku).trim().toUpperCase();
+    const { tenant_id, userId } = resolveActorIds(req);
 
-      await product.save();
-      return res.status(201).json({ success: true, message: 'Product created successfully', product });
-    } else {
-      let product = store.products.find(
-        (p) => p.sku === skuUpper && (req.isDemoAdmin || p.user === req.userId)
+    const existing = await basePrisma.product.findFirst({
+      where: buildTenantWhere(req, { sku: skuUpper }),
+    });
+
+    if (existing) {
+      const updated = await basePrisma.$transaction((tx) =>
+        tx.product.update({
+          where: { id: existing.id },
+          data: {
+            stockQuantity: { increment: round2(qtyNum) },
+            unitPrice: round2(priceNum),
+          },
+        })
       );
-      if (product) {
-        product.stockQuantity += Number(stockQuantity || 0);
-        product.unitPrice = round2(unitPrice);
-        return res.json({ success: true, message: 'Product stock updated', product });
-      }
+      return res.json({ success: true, message: 'Product stock updated', product: mapRecord(updated) });
+    }
 
-      product = {
-        _id: `prod_${Date.now()}`,
-        user: req.userId,
-        productName: productName.trim(),
+    const product = await basePrisma.product.create({
+      data: {
+        userId,
+        tenant_id,
+        productName: String(productName).trim(),
         sku: skuUpper,
-        category: category ? category.trim() : 'Finished Goods',
-        unit: unit || 'Pieces',
-        stockQuantity: Number(stockQuantity || 0),
-        unitPrice: round2(unitPrice),
-        minStockLevel: Number(minStockLevel || 10),
-        createdAt: new Date(),
-      };
+        category: category && String(category).trim() ? String(category).trim() : 'Finished Goods',
+        unit: unit && String(unit).trim() ? String(unit).trim() : 'Pieces',
+        stockQuantity: round2(qtyNum),
+        unitPrice: round2(priceNum),
+        minStockLevel: minStockNum,
+      },
+    });
 
-      store.products.push(product);
-      return res.status(201).json({ success: true, message: 'Product created successfully', product });
-    }
-  } catch (error) {
-    return res.status(500).json({ success: false, message: error.message });
-  }
-};
-
-/**
- * @desc Restock existing product (add quantity)
- * @route POST /api/inventory/products/restock
- */
-const restockProduct = async (req, res) => {
-  try {
-    const { productId, quantityToAdd, unitPrice } = req.body;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-
-    if (!productId || quantityToAdd === undefined || quantityToAdd === null) {
-      return res.status(400).json({ success: false, message: 'Product ID and quantity to add are required' });
-    }
-
-    const qtyNum = Number(quantityToAdd);
-    if (isNaN(qtyNum) || qtyNum <= 0) {
-      return res.status(400).json({ success: false, message: 'Quantity to add must be greater than 0' });
-    }
-
-    let updatedProduct = null;
-
-    if (isDbConnected && mongoose.Types.ObjectId.isValid(productId)) {
-      const product = await Product.findOne({ _id: productId, ...userFilter });
-      if (product) {
-        product.stockQuantity += round2(qtyNum);
-        if (unitPrice && Number(unitPrice) > 0) {
-          product.unitPrice = round2(unitPrice);
-        }
-        await product.save();
-        updatedProduct = product.toObject();
-      }
-    }
-
-    if (!updatedProduct) {
-      const prod = store.products.find(
-        (p) => (p._id === productId || p._id?.toString() === productId) && (req.isDemoAdmin || p.user === req.userId)
-      );
-      if (prod) {
-        prod.stockQuantity = round2(prod.stockQuantity + qtyNum);
-        if (unitPrice && Number(unitPrice) > 0) {
-          prod.unitPrice = round2(unitPrice);
-        }
-        updatedProduct = prod;
-      }
-    }
-
-    if (!updatedProduct) {
-      return res.status(404).json({ success: false, message: 'Product not found' });
-    }
-
-    return res.json({
+    return res.status(201).json({
       success: true,
-      message: `Successfully restocked +${qtyNum} ${updatedProduct.unit || 'units'} of ${updatedProduct.productName}`,
-      product: updatedProduct,
+      message: 'Product created successfully',
+      product: mapRecord(product),
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
@@ -289,59 +266,147 @@ const restockProduct = async (req, res) => {
 };
 
 /**
- * @desc Restock existing raw material batch (add quantity)
+ * @desc Restock or adjust existing product stock atomically
+ * @route POST /api/inventory/products/restock
+ */
+const restockProduct = async (req, res) => {
+  try {
+    const { productId, quantityToAdd, adjustment, unitPrice } = req.body;
+    const rawDelta = quantityToAdd !== undefined && quantityToAdd !== null ? quantityToAdd : adjustment;
+
+    if (!productId || rawDelta === undefined || rawDelta === null) {
+      return res.status(400).json({ success: false, message: 'Product ID and quantity to add are required' });
+    }
+
+    const qtyNum = Number(rawDelta);
+    if (isNaN(qtyNum) || qtyNum === 0) {
+      return res.status(400).json({ success: false, message: 'Quantity to add must be greater than 0' });
+    }
+
+    if (quantityToAdd !== undefined && qtyNum <= 0) {
+      return res.status(400).json({ success: false, message: 'Quantity to add must be greater than 0' });
+    }
+
+    if (!isValidUuid(productId)) {
+      return res.status(404).json({ success: false, message: 'Product not found' });
+    }
+
+    const outcome = await basePrisma.$transaction(async (tx) => {
+      const product = await tx.product.findFirst({
+        where: buildTenantWhere(req, { id: String(productId).trim() }),
+      });
+
+      if (!product) {
+        return { notFound: true };
+      }
+
+      const currentStock = toNumber(product.stockQuantity);
+      if (currentStock + qtyNum < 0) {
+        return { negativeStock: true };
+      }
+
+      const stockOp = qtyNum >= 0 ? { increment: round2(qtyNum) } : { decrement: round2(Math.abs(qtyNum)) };
+      const updateData = { stockQuantity: stockOp };
+      if (unitPrice && Number(unitPrice) > 0) {
+        updateData.unitPrice = round2(unitPrice);
+      }
+
+      const updated = await tx.product.update({
+        where: { id: product.id },
+        data: updateData,
+      });
+
+      return { product: updated };
+    });
+
+    if (outcome.notFound) {
+      return res.status(404).json({ success: false, message: 'Product not found' });
+    }
+    if (outcome.negativeStock) {
+      return res.status(400).json({ success: false, message: 'Stock adjustment cannot result in negative stock' });
+    }
+
+    const mapped = mapRecord(outcome.product);
+    return res.json({
+      success: true,
+      message: `Successfully restocked +${qtyNum} ${mapped.unit || 'units'} of ${mapped.productName}`,
+      product: mapped,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * @desc Restock or adjust existing raw material batch atomically
  * @route POST /api/inventory/raw-materials/restock
  */
 const restockRawMaterial = async (req, res) => {
   try {
-    const { rawMaterialId, quantityToAdd, unitPrice } = req.body;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
+    const { rawMaterialId, materialId, quantityToAdd, adjustment, unitPrice } = req.body;
+    const targetId = rawMaterialId || materialId;
+    const rawDelta = quantityToAdd !== undefined && quantityToAdd !== null ? quantityToAdd : adjustment;
 
-    if (!rawMaterialId || quantityToAdd === undefined || quantityToAdd === null) {
+    if (!targetId || rawDelta === undefined || rawDelta === null) {
       return res.status(400).json({ success: false, message: 'Raw material ID and quantity to add are required' });
     }
 
-    const qtyNum = Number(quantityToAdd);
-    if (isNaN(qtyNum) || qtyNum <= 0) {
+    const qtyNum = Number(rawDelta);
+    if (isNaN(qtyNum) || qtyNum === 0) {
       return res.status(400).json({ success: false, message: 'Quantity to add must be greater than 0' });
     }
 
-    let updatedRawMaterial = null;
-
-    if (isDbConnected && mongoose.Types.ObjectId.isValid(rawMaterialId)) {
-      const rm = await RawMaterial.findOne({ _id: rawMaterialId, ...userFilter });
-      if (rm) {
-        rm.quantityInStock += round2(qtyNum);
-        if (unitPrice && Number(unitPrice) > 0) {
-          rm.unitPrice = round2(unitPrice);
-        }
-        await rm.save();
-        updatedRawMaterial = await RawMaterial.findById(rm._id).populate('vendor', 'name phone email gstin');
-      }
+    if (quantityToAdd !== undefined && qtyNum <= 0) {
+      return res.status(400).json({ success: false, message: 'Quantity to add must be greater than 0' });
     }
 
-    if (!updatedRawMaterial) {
-      const rm = store.rawMaterials.find(
-        (m) => (m._id === rawMaterialId || m._id?.toString() === rawMaterialId) && (req.isDemoAdmin || m.user === req.userId)
-      );
-      if (rm) {
-        rm.quantityInStock = round2(rm.quantityInStock + qtyNum);
-        if (unitPrice && Number(unitPrice) > 0) {
-          rm.unitPrice = round2(unitPrice);
-        }
-        updatedRawMaterial = rm;
-      }
-    }
-
-    if (!updatedRawMaterial) {
+    if (!isValidUuid(targetId)) {
       return res.status(404).json({ success: false, message: 'Raw material batch not found' });
     }
 
+    const outcome = await basePrisma.$transaction(async (tx) => {
+      const rm = await tx.rawMaterial.findFirst({
+        where: buildTenantWhere(req, { id: String(targetId).trim() }),
+      });
+
+      if (!rm) {
+        return { notFound: true };
+      }
+
+      const currentStock = toNumber(rm.quantityInStock);
+      if (currentStock + qtyNum < 0) {
+        return { negativeStock: true };
+      }
+
+      const stockOp = qtyNum >= 0 ? { increment: round2(qtyNum) } : { decrement: round2(Math.abs(qtyNum)) };
+      const updateData = { quantityInStock: stockOp };
+      if (unitPrice && Number(unitPrice) > 0) {
+        updateData.unitPrice = round2(unitPrice);
+      }
+
+      const updated = await tx.rawMaterial.update({
+        where: { id: rm.id },
+        data: updateData,
+        include: {
+          vendor: { select: VENDOR_SELECT },
+        },
+      });
+
+      return { rawMaterial: updated };
+    });
+
+    if (outcome.notFound) {
+      return res.status(404).json({ success: false, message: 'Raw material batch not found' });
+    }
+    if (outcome.negativeStock) {
+      return res.status(400).json({ success: false, message: 'Stock adjustment cannot result in negative stock' });
+    }
+
+    const mapped = mapRecord(outcome.rawMaterial);
     return res.json({
       success: true,
-      message: `Successfully added +${qtyNum} ${updatedRawMaterial.unit || 'Kg'} to ${updatedRawMaterial.materialName}`,
-      rawMaterial: updatedRawMaterial,
+      message: `Successfully added +${qtyNum} ${mapped.unit || 'Kg'} to ${mapped.materialName}`,
+      rawMaterial: mapped,
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
@@ -355,16 +420,26 @@ const restockRawMaterial = async (req, res) => {
 const deleteProduct = async (req, res) => {
   try {
     const { id } = req.params;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-
-    if (isDbConnected && mongoose.Types.ObjectId.isValid(id)) {
-      await Product.findOneAndDelete({ _id: id, ...userFilter });
+    if (!isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Product not found' });
     }
-    store.products = store.products.filter((p) => p._id !== id && p._id?.toString() !== id);
+
+    const result = await basePrisma.product.deleteMany({
+      where: buildTenantWhere(req, { id: String(id).trim() }),
+    });
+
+    if (result.count === 0) {
+      return res.status(404).json({ success: false, message: 'Product not found' });
+    }
 
     return res.json({ success: true, message: 'Product deleted successfully' });
   } catch (error) {
+    if (error.code === 'P2003') {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot delete product because it is referenced by existing records.',
+      });
+    }
     return res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -376,16 +451,26 @@ const deleteProduct = async (req, res) => {
 const deleteRawMaterial = async (req, res) => {
   try {
     const { id } = req.params;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-
-    if (isDbConnected && mongoose.Types.ObjectId.isValid(id)) {
-      await RawMaterial.findOneAndDelete({ _id: id, ...userFilter });
+    if (!isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Raw material batch not found' });
     }
-    store.rawMaterials = store.rawMaterials.filter((m) => m._id !== id && m._id?.toString() !== id);
+
+    const result = await basePrisma.rawMaterial.deleteMany({
+      where: buildTenantWhere(req, { id: String(id).trim() }),
+    });
+
+    if (result.count === 0) {
+      return res.status(404).json({ success: false, message: 'Raw material batch not found' });
+    }
 
     return res.json({ success: true, message: 'Raw material batch deleted successfully' });
   } catch (error) {
+    if (error.code === 'P2003') {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot delete raw material because it is referenced by existing records.',
+      });
+    }
     return res.status(500).json({ success: false, message: error.message });
   }
 };
@@ -397,11 +482,7 @@ const deleteRawMaterial = async (req, res) => {
 const bulkUploadProducts = async (req, res) => {
   try {
     const { products, updateStock = true } = req.body;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-    const userId = mongoose.Types.ObjectId.isValid(req.userId)
-      ? new mongoose.Types.ObjectId(req.userId)
-      : req.userId;
+    const { tenant_id, userId } = resolveActorIds(req);
 
     if (!Array.isArray(products) || products.length === 0) {
       return res.status(400).json({
@@ -419,7 +500,7 @@ const bulkUploadProducts = async (req, res) => {
     for (let i = 0; i < products.length; i++) {
       const item = products[i];
       const rawName = item.productName || item.name || item.title;
-      const rawPrice = item.unitPrice !== undefined ? item.unitPrice : (item.price || item.rate);
+      const rawPrice = item.unitPrice !== undefined ? item.unitPrice : item.price || item.rate;
 
       if (!rawName || rawPrice === undefined || isNaN(Number(rawPrice))) {
         failedCount++;
@@ -432,71 +513,45 @@ const bulkUploadProducts = async (req, res) => {
       }
 
       const productName = String(rawName).trim();
-      const sku = item.sku && String(item.sku).trim()
-        ? String(item.sku).trim().toUpperCase()
-        : `SKU-${productName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'PROD'}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const sku =
+        item.sku && String(item.sku).trim()
+          ? String(item.sku).trim().toUpperCase()
+          : `SKU-${productName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'PROD'}-${Math.floor(1000 + Math.random() * 9000)}`;
       const unitPrice = round2(Number(rawPrice));
       const category = item.category ? String(item.category).trim() : 'Finished Goods';
       const unit = item.unit ? String(item.unit).trim() : 'Pieces';
-      const stockQuantity = item.stockQuantity !== undefined && !isNaN(Number(item.stockQuantity))
-        ? round2(Number(item.stockQuantity))
-        : 0;
-      const minStockLevel = item.minStockLevel !== undefined && !isNaN(Number(item.minStockLevel))
-        ? Number(item.minStockLevel)
-        : 10;
+      const stockQuantity =
+        item.stockQuantity !== undefined && !isNaN(Number(item.stockQuantity))
+          ? round2(Math.max(0, Number(item.stockQuantity)))
+          : 0;
+      const minStockLevel =
+        item.minStockLevel !== undefined && !isNaN(Number(item.minStockLevel)) ? Number(item.minStockLevel) : 10;
 
-      if (isDbConnected) {
-        let existing = await Product.findOne({
-          ...userFilter,
-          $or: [
-            { sku: sku },
-            { productName: { $regex: new RegExp(`^${productName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } },
-          ],
+      const outcome = await basePrisma.$transaction(async (tx) => {
+        const existing = await tx.product.findFirst({
+          where: buildTenantWhere(req, {
+            OR: [{ sku }, { productName: { equals: productName, mode: 'insensitive' } }],
+          }),
         });
 
         if (existing) {
-          existing.unitPrice = unitPrice;
-          if (category && category !== 'Finished Goods') existing.category = category;
-          if (unit && unit !== 'Pieces') existing.unit = unit;
+          const updateData = { unitPrice };
+          if (category && category !== 'Finished Goods') updateData.category = category;
+          if (unit && unit !== 'Pieces') updateData.unit = unit;
           if (updateStock && stockQuantity > 0) {
-            existing.stockQuantity += stockQuantity;
+            updateData.stockQuantity = { increment: stockQuantity };
           }
-          await existing.save();
-          updatedCount++;
-          processedItems.push({ action: 'UPDATED', product: existing });
-        } else {
-          const newProd = new Product({
-            user: userId,
-            productName,
-            sku,
-            category,
-            unit,
-            unitPrice,
-            stockQuantity,
-            minStockLevel,
+          const updated = await tx.product.update({
+            where: { id: existing.id },
+            data: updateData,
           });
-          await newProd.save();
-          createdCount++;
-          processedItems.push({ action: 'CREATED', product: newProd });
+          return { action: 'UPDATED', product: updated };
         }
-      } else {
-        let existing = store.products.find(
-          (p) => (p.sku === sku || p.productName.toLowerCase() === productName.toLowerCase()) && (req.isDemoAdmin || p.user === req.userId)
-        );
 
-        if (existing) {
-          existing.unitPrice = unitPrice;
-          if (category && category !== 'Finished Goods') existing.category = category;
-          if (unit && unit !== 'Pieces') existing.unit = unit;
-          if (updateStock && stockQuantity > 0) {
-            existing.stockQuantity += stockQuantity;
-          }
-          updatedCount++;
-          processedItems.push({ action: 'UPDATED', product: existing });
-        } else {
-          const newProd = {
-            _id: `prod_${Date.now()}_${i}`,
-            user: req.userId,
+        const created = await tx.product.create({
+          data: {
+            userId,
+            tenant_id,
             productName,
             sku,
             category,
@@ -504,13 +559,17 @@ const bulkUploadProducts = async (req, res) => {
             unitPrice,
             stockQuantity,
             minStockLevel,
-            createdAt: new Date(),
-          };
-          store.products.push(newProd);
-          createdCount++;
-          processedItems.push({ action: 'CREATED', product: newProd });
-        }
+          },
+        });
+        return { action: 'CREATED', product: created };
+      });
+
+      if (outcome.action === 'UPDATED') {
+        updatedCount++;
+      } else {
+        createdCount++;
       }
+      processedItems.push({ action: outcome.action, product: mapRecord(outcome.product) });
     }
 
     return res.status(200).json({
@@ -538,11 +597,7 @@ const bulkUploadProducts = async (req, res) => {
 const bulkImportRawMaterials = async (req, res) => {
   try {
     const { rawMaterials = [] } = req.body;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-    const userId = mongoose.Types.ObjectId.isValid(req.userId)
-      ? new mongoose.Types.ObjectId(req.userId)
-      : req.userId;
+    const { tenant_id, userId } = resolveActorIds(req);
 
     if (!Array.isArray(rawMaterials) || rawMaterials.length === 0) {
       return res.status(400).json({
@@ -559,8 +614,9 @@ const bulkImportRawMaterials = async (req, res) => {
     for (let i = 0; i < rawMaterials.length; i++) {
       const row = rawMaterials[i];
       const rawName = row.materialName || row.name || row.item || row.title;
-      const rawQty = row.quantityInStock !== undefined ? row.quantityInStock : (row.quantity || row.qty || row.stock);
-      const rawPrice = row.unitPrice !== undefined ? row.unitPrice : (row.price || row.cost || row.rate);
+      const rawQty =
+        row.quantityInStock !== undefined ? row.quantityInStock : row.quantity || row.qty || row.stock;
+      const rawPrice = row.unitPrice !== undefined ? row.unitPrice : row.price || row.cost || row.rate;
 
       if (!rawName || rawQty === undefined || isNaN(Number(rawQty))) {
         failedCount++;
@@ -573,132 +629,87 @@ const bulkImportRawMaterials = async (req, res) => {
       }
 
       const materialName = String(rawName).trim();
-      const quantityInStock = round2(Number(rawQty));
-      const unitPrice = round2(Number(rawPrice) || 0);
+      const quantityInStock = round2(Math.max(0, Number(rawQty)));
+      const unitPrice = round2(Math.max(0, Number(rawPrice) || 0));
       const category = row.category ? String(row.category).trim() : 'Steel & Metals';
       const unit = row.unit ? String(row.unit).trim() : 'Kg';
-      const batchNumber = row.batchNumber && String(row.batchNumber).trim()
-        ? String(row.batchNumber).trim().toUpperCase()
-        : `BATCH-OLD-${Date.now().toString().slice(-4)}-${Math.floor(100 + Math.random() * 900)}`;
+      const batchNumber =
+        row.batchNumber && String(row.batchNumber).trim()
+          ? String(row.batchNumber).trim().toUpperCase()
+          : `BATCH-OLD-${Date.now().toString().slice(-4)}-${Math.floor(100 + Math.random() * 900)}`;
       const receivedDate = row.receivedDate ? new Date(row.receivedDate) : new Date();
       const notes = row.notes ? String(row.notes).trim() : 'Imported from historical register / Excel';
 
-      // Vendor handling
-      let vendor = null;
-      const rawVendor = row.vendorName || row.vendor || row.supplier || row.vendorId;
-      if (rawVendor) {
-        const vendorStr = String(rawVendor).trim();
-        if (isDbConnected) {
-          if (mongoose.Types.ObjectId.isValid(vendorStr)) {
-            vendor = await Party.findOne({ _id: vendorStr, ...userFilter });
-          }
-          if (!vendor) {
-            vendor = await Party.findOne({
-              ...userFilter,
-              name: { $regex: new RegExp(`^${vendorStr.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}$`, 'i') },
+      const newRm = await basePrisma.$transaction(async (tx) => {
+        let vendor = null;
+        const rawVendor = row.vendorName || row.vendor || row.supplier || row.vendorId;
+        if (rawVendor) {
+          const vendorStr = String(rawVendor).trim();
+          if (isValidUuid(vendorStr)) {
+            vendor = await tx.party.findFirst({
+              where: buildTenantWhere(req, { id: vendorStr }),
             });
           }
           if (!vendor) {
-            vendor = new Party({
-              user: userId,
-              name: vendorStr,
-              type: 'VENDOR',
-              currentBalance: 0,
-              status: 'ACTIVE',
+            vendor = await tx.party.findFirst({
+              where: buildTenantWhere(req, {
+                name: { equals: vendorStr, mode: 'insensitive' },
+              }),
             });
-            await vendor.save();
           }
-        } else {
-          vendor = store.parties.find(
-            (p) => (req.isDemoAdmin || p.user === req.userId) &&
-                   (p._id === vendorStr || p.name?.toLowerCase() === vendorStr.toLowerCase())
-          );
           if (!vendor) {
-            vendor = {
-              _id: `p_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-              user: userId,
-              name: vendorStr,
-              type: 'VENDOR',
-              currentBalance: 0,
-              status: 'ACTIVE',
-              createdAt: new Date(),
-            };
-            store.parties.push(vendor);
-          }
-        }
-      }
-
-      // If no vendor specified, find any vendor or default vendor or create a generic vendor
-      if (!vendor) {
-        if (isDbConnected) {
-          vendor = await Party.findOne({ ...userFilter, type: { $in: ['VENDOR', 'BOTH'] } });
-          if (!vendor) {
-            vendor = new Party({
-              user: userId,
-              name: 'General Material Vendor',
-              type: 'VENDOR',
-              currentBalance: 0,
-              status: 'ACTIVE',
+            vendor = await tx.party.create({
+              data: {
+                userId,
+                tenant_id,
+                name: vendorStr,
+                type: 'VENDOR',
+                currentBalance: 0,
+                status: 'ACTIVE',
+              },
             });
-            await vendor.save();
           }
-        } else {
-          vendor = store.parties.find((p) => (req.isDemoAdmin || p.user === req.userId) && ['VENDOR', 'BOTH'].includes(p.type));
+        }
+
+        if (!vendor) {
+          vendor = await tx.party.findFirst({
+            where: buildTenantWhere(req, { type: { in: ['VENDOR', 'BOTH'] } }),
+          });
           if (!vendor) {
-            vendor = {
-              _id: `p_${Date.now()}_gen`,
-              user: userId,
-              name: 'General Material Vendor',
-              type: 'VENDOR',
-              currentBalance: 0,
-              status: 'ACTIVE',
-              createdAt: new Date(),
-            };
-            store.parties.push(vendor);
+            vendor = await tx.party.create({
+              data: {
+                userId,
+                tenant_id,
+                name: 'General Material Vendor',
+                type: 'VENDOR',
+                currentBalance: 0,
+                status: 'ACTIVE',
+              },
+            });
           }
         }
-      }
 
-      const payload = {
-        user: userId,
-        materialName,
-        category,
-        vendor: vendor._id || vendor.id,
-        batchNumber,
-        unit,
-        quantityInStock,
-        unitPrice,
-        receivedDate,
-        notes,
-      };
-
-      let newRm = null;
-      if (isDbConnected) {
-        try {
-          const rmDoc = new RawMaterial(payload);
-          await rmDoc.save();
-          newRm = await RawMaterial.findById(rmDoc._id).populate('vendor', 'name phone email gstin');
-        } catch (dbErr) {
-          console.warn('[RawMaterial Save DB Fallback]:', dbErr.message);
-        }
-      }
-
-      if (!newRm) {
-        newRm = {
-          _id: `rm_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-          ...payload,
-          vendor: {
-            _id: vendor._id || vendor.id,
-            name: vendor.name,
-            phone: vendor.phone,
-            gstin: vendor.gstin,
+        return tx.rawMaterial.create({
+          data: {
+            userId,
+            tenant_id,
+            materialName,
+            category,
+            vendorId: vendor.id,
+            batchNumber,
+            unit,
+            quantityInStock,
+            unitPrice,
+            receivedDate,
+            notes,
           },
-          createdAt: receivedDate,
-        };
-      }
+          include: {
+            vendor: { select: VENDOR_SELECT },
+          },
+        });
+      });
 
-      store.rawMaterials.unshift(newRm);
-      processedMaterials.push(newRm);
+      processedMaterials.push(mapRecord(newRm));
       createdCount++;
     }
 

@@ -1,56 +1,59 @@
-const mongoose = require('mongoose');
-const Order = require('../models/Order');
-const PaymentTransaction = require('../models/PaymentTransaction');
-const Transaction = require('../models/Transaction');
-const Party = require('../models/Party');
-const store = require('./inMemoryStore');
+const { basePrisma } = require('../config/db');
+const { isValidUuid, toNumber, mapRecord } = require('./prismaHelpers');
 const { round2 } = require('./mathUtils');
 
 /**
  * Builds a chronological Passbook Ledger for a given Party with 100% precision running balance
  */
-const generatePartyLedger = async (partyId, startDate = null, endDate = null, userFilter = {}) => {
-  let party = null;
-  let rawOrders = [];
-  let rawPayments = [];
-  let rawTransactions = [];
-
-  const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-
-  if (isDbConnected && mongoose.Types.ObjectId.isValid(partyId)) {
-    party = await Party.findOne({ _id: partyId, ...userFilter }).lean();
-    if (party) {
-      rawOrders = await Order.find({ party: partyId, ...userFilter }).sort({ orderDate: 1 }).lean();
-      rawPayments = await PaymentTransaction.find({ party: partyId, ...userFilter }).sort({ paymentDate: 1 }).lean();
-      rawTransactions = await Transaction.find({ partyId: party._id, ...userFilter }).sort({ date: 1 }).lean();
-    }
+const generatePartyLedger = async (partyId, startDate = null, endDate = null, tenantWhere = {}) => {
+  if (!isValidUuid(partyId)) {
+    throw new Error('Party not found');
   }
 
-  if (!party) {
-    party = store.parties.find((p) => p._id === partyId || p._id?.toString() === partyId);
-    rawOrders = store.orders.filter((o) => (o.party?._id || o.party)?.toString() === partyId);
-    rawPayments = store.payments.filter((p) => (p.party?._id || p.party)?.toString() === partyId);
-    rawTransactions = (store.transactions || []).filter((t) => (t.partyId?._id || t.partyId)?.toString() === partyId);
-  }
+  const cleanPartyId = String(partyId).trim();
+  const scopeWhere = tenantWhere && typeof tenantWhere === 'object' ? tenantWhere : {};
+
+  const party = await basePrisma.party.findFirst({
+    where: { ...scopeWhere, id: cleanPartyId },
+  });
 
   if (!party) {
     throw new Error('Party not found');
   }
 
+  const [rawOrders, rawPayments, rawTransactions] = await Promise.all([
+    basePrisma.order.findMany({
+      where: { ...scopeWhere, partyId: party.id },
+      include: { items: true },
+      orderBy: [{ orderDate: 'asc' }, { createdAt: 'asc' }],
+    }),
+    basePrisma.paymentTransaction.findMany({
+      where: { ...scopeWhere, partyId: party.id },
+      include: { allocations: true },
+      orderBy: [{ paymentDate: 'asc' }, { createdAt: 'asc' }],
+    }),
+    basePrisma.transaction.findMany({
+      where: { ...scopeWhere, partyId: party.id },
+      orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
+    }),
+  ]);
+
   const rawEvents = [];
 
   // Include Historical / Manual Opening Balance if recorded for this party
-  const openingBal = round2(party.openingBalance || 0);
+  const openingBal = round2(toNumber(party.openingBalance, 0));
   if (openingBal > 0) {
-    const isPayable = party.openingBalanceType === 'PAYABLE';
+    const openType = String(party.openingBalanceType || 'RECEIVABLE').toUpperCase();
+    const isPayable = openType === 'PAYABLE' || openType === 'TO_PAY';
     let openDate = party.openingBalanceDate ? new Date(party.openingBalanceDate) : null;
     if (!openDate || isNaN(openDate.getTime())) {
-      const earliestOrderTime = rawOrders.length > 0 ? new Date(rawOrders[0].orderDate).getTime() : Date.now();
-      openDate = new Date(earliestOrderTime - 86400000); // 1 day before earliest order
+      const earliestOrderTime =
+        rawOrders.length > 0 ? new Date(rawOrders[0].orderDate).getTime() : Date.now();
+      openDate = new Date(earliestOrderTime - 86400000);
     }
 
     rawEvents.push({
-      id: `open_bal_${party._id || party.id || 'initial'}`,
+      id: `open_bal_${party.id}`,
       date: openDate,
       entryDate: openDate,
       type: 'OPENING_BALANCE',
@@ -66,59 +69,84 @@ const generatePartyLedger = async (partyId, startDate = null, endDate = null, us
   }
 
   rawOrders.forEach((ord) => {
+    const totalAmt = round2(toNumber(ord.totalAmount, 0));
+    const paidAmt = round2(toNumber(ord.paidAmount, 0));
+    const balDue = round2(toNumber(ord.balanceDue, 0));
+    const items = Array.isArray(ord.items) ? mapRecord(ord.items) : [];
+
     rawEvents.push({
-      id: ord._id.toString(),
+      id: ord.id,
       date: new Date(ord.orderDate),
       entryDate: new Date(ord.createdAt || ord.orderDate),
       type: 'DISPATCH',
       refNo: ord.orderNumber,
-      debit: round2(ord.totalAmount),
+      debit: totalAmt,
       credit: 0,
-      paymentStatus: (!ord.paymentStatus || ord.paymentStatus === 'UNPAID') ? 'BILLED' : ord.paymentStatus,
-      paidAmount: round2(ord.paidAmount),
-      balanceDue: round2(ord.balanceDue),
-      notes: ord.dispatchNotes || `Invoice for ${ord.items?.length || 0} item(s)`,
-      items: ord.items || [],
+      paymentStatus: !ord.paymentStatus || ord.paymentStatus === 'UNPAID' ? 'BILLED' : ord.paymentStatus,
+      paidAmount: paidAmt,
+      balanceDue: balDue,
+      notes: ord.dispatchNotes || `Invoice for ${items.length} item(s)`,
+      items,
     });
   });
 
   rawPayments.forEach((pay) => {
+    const amtPaid = round2(toNumber(pay.amountPaid, 0));
+    const allocs = Array.isArray(pay.allocations)
+      ? pay.allocations.map((a) => mapRecord(a, { order: a.orderId }))
+      : [];
+
     rawEvents.push({
-      id: pay._id.toString(),
+      id: pay.id,
       date: new Date(pay.paymentDate),
       entryDate: new Date(pay.entryDate || pay.createdAt),
       type: 'PAYMENT',
       refNo: pay.receiptNumber,
       debit: 0,
-      credit: round2(pay.amountPaid),
+      credit: amtPaid,
       paymentMode: pay.paymentMode,
       paymentStatus: 'RECONCILED',
-      paidAmount: round2(pay.amountPaid),
+      paidAmount: amtPaid,
       balanceDue: 0,
       referenceNo: pay.referenceNo || 'N/A',
       allocationType: pay.allocationType,
-      allocations: pay.allocations || [],
-      notes: pay.notes ? `${pay.paymentMode} (${pay.referenceNo || 'Direct'}) - ${pay.notes}` : `${pay.paymentMode} (${pay.referenceNo || 'Direct'})`,
+      allocations: allocs,
+      notes: pay.notes
+        ? `${pay.paymentMode} (${pay.referenceNo || 'Direct'}) - ${pay.notes}`
+        : `${pay.paymentMode} (${pay.referenceNo || 'Direct'})`,
     });
   });
 
   // Include ledger Transaction entries (historical bills & bahi-khata receipts)
-  const existingRefs = new Set(rawEvents.map((e) => e.refNo));
+  const hasOpeningBalEvent = rawEvents.some((e) => e.type === 'OPENING_BALANCE');
+  const existingEventKeys = new Set(
+    rawEvents.map((e) => `${e.type === 'PAYMENT' ? 'PAYMENT' : 'DISPATCH'}:${e.refNo}`)
+  );
   rawTransactions.forEach((tx) => {
-    const refNo = tx.referenceId || `TX-${tx._id}`;
-    if (!existingRefs.has(refNo)) {
-      existingRefs.add(refNo);
+    if (tx.type === 'OPENING_BALANCE' && hasOpeningBalEvent) return;
+    const mappedType =
+      tx.type === 'INVOICE'
+        ? 'DISPATCH'
+        : tx.type === 'PAYMENT_RECEIVED'
+        ? 'PAYMENT'
+        : tx.type;
+    const refNo = tx.referenceId || `TX-${tx.id}`;
+    const eventKey = `${mappedType === 'PAYMENT' ? 'PAYMENT' : 'DISPATCH'}:${refNo}`;
+    if (!existingEventKeys.has(eventKey)) {
+      existingEventKeys.add(eventKey);
+      const debitVal = round2(toNumber(tx.debit, 0));
+      const creditVal = round2(toNumber(tx.credit, 0));
       rawEvents.push({
-        id: tx._id?.toString(),
+        id: tx.id,
         date: new Date(tx.date || tx.createdAt),
         entryDate: new Date(tx.createdAt || tx.date),
-        type: tx.type === 'INVOICE' ? 'DISPATCH' : tx.type === 'PAYMENT_RECEIVED' ? 'PAYMENT' : tx.type,
-        refNo: refNo,
-        debit: round2(tx.debit || 0),
-        credit: round2(tx.credit || 0),
-        paymentStatus: tx.credit > 0 ? 'RECONCILED' : 'BILLED',
-        paidAmount: round2(tx.credit || 0),
-        balanceDue: round2(tx.debit || 0),
+        type: mappedType,
+        refNo,
+        debit: debitVal,
+        credit: creditVal,
+        paymentStatus: creditVal > 0 ? 'RECONCILED' : 'BILLED',
+        paidAmount: creditVal,
+        balanceDue: debitVal,
         notes: tx.notes || `${tx.type} entry`,
         items: [],
       });
@@ -149,19 +177,23 @@ const generatePartyLedger = async (partyId, startDate = null, endDate = null, us
   let openingBalance = 0;
   let finalEvents = processedEvents;
 
-  if (startDate) {
+  if (startDate && String(startDate).trim()) {
     const sDate = new Date(startDate);
-    const priorEvents = processedEvents.filter((e) => e.date < sDate);
-    if (priorEvents.length > 0) {
-      openingBalance = round2(priorEvents[priorEvents.length - 1].remainingBalance);
+    if (!isNaN(sDate.getTime())) {
+      const priorEvents = processedEvents.filter((e) => e.date < sDate);
+      if (priorEvents.length > 0) {
+        openingBalance = round2(priorEvents[priorEvents.length - 1].remainingBalance);
+      }
+      finalEvents = processedEvents.filter((e) => e.date >= sDate);
     }
-    finalEvents = processedEvents.filter((e) => e.date >= sDate);
   }
 
-  if (endDate) {
+  if (endDate && String(endDate).trim()) {
     const eDate = new Date(endDate);
-    eDate.setHours(23, 59, 59, 999);
-    finalEvents = finalEvents.filter((e) => e.date <= eDate);
+    if (!isNaN(eDate.getTime())) {
+      eDate.setHours(23, 59, 59, 999);
+      finalEvents = finalEvents.filter((e) => e.date <= eDate);
+    }
   }
 
   const totalDebit = round2(finalEvents.reduce((acc, curr) => acc + curr.debit, 0));
@@ -170,15 +202,16 @@ const generatePartyLedger = async (partyId, startDate = null, endDate = null, us
 
   return {
     party: {
-      id: party._id,
+      id: party.id,
+      _id: party.id,
       name: party.name,
       type: party.type,
       phone: party.phone,
       email: party.email,
       gstin: party.gstin,
-      creditLimit: round2(party.creditLimit),
-      currentBalance: round2(party.currentBalance),
-      openingBalance: round2(party.openingBalance || 0),
+      creditLimit: round2(toNumber(party.creditLimit, 0)),
+      currentBalance: round2(toNumber(party.currentBalance, 0)),
+      openingBalance: openingBal,
       openingBalanceType: party.openingBalanceType || 'RECEIVABLE',
       openingBalanceDate: party.openingBalanceDate || null,
     },

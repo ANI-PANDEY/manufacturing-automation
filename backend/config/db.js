@@ -1,5 +1,4 @@
 require('dotenv').config();
-const mongoose = require('mongoose');
 const { createTenantPrismaExtension } = require('../utils/tenantContext');
 
 let basePrismaInstance = null;
@@ -67,10 +66,11 @@ const disconnectPostgres = async () => {
 
 // Legacy MongoDB connection retained during Day 1-5 controller migration
 const connectDB = async () => {
+  const mongoose = require('mongoose');
   try {
     const connStr = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/manufacturing_erp';
     const isAtlas = connStr.includes('mongodb+srv://') || connStr.includes('mongodb.net');
-    
+
     console.log(`[MongoDB]: Connecting to ${isAtlas ? 'MongoDB Atlas Cluster' : 'Local MongoDB'}...`);
 
     const conn = await mongoose.connect(connStr, {
@@ -80,7 +80,7 @@ const connectDB = async () => {
     return conn;
   } catch (error) {
     console.warn(`[MongoDB Warning]: Could not connect to configured MongoDB (${error.message}).`);
-    
+
     // On hosted cloud production (like Render), fail explicitly if DB unreachable
     if (process.env.NODE_ENV === 'production' && (process.env.RENDER || process.env.VERCEL) && process.env.MONGO_URI) {
       console.error('[MongoDB Error]: Production database connection failed. Please verify Atlas network access / IP whitelist and credentials.');

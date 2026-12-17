@@ -1,19 +1,16 @@
 const crypto = require('crypto');
-const mongoose = require('mongoose');
-const User = require('../models/User');
-const store = require('../utils/inMemoryStore');
+const { basePrisma } = require('../config/db');
+const { isValidUuid, mapRecord } = require('../utils/prismaHelpers');
+const { checkTenantAccessStatus } = require('../services/renewalEngine');
 
-// Helper to hash password with salt using native Node crypto
 const hashPassword = (password, salt) => {
   return crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex');
 };
 
-// Helper to generate salt
 const generateSalt = () => {
   return crypto.randomBytes(16).toString('hex');
 };
 
-// Helper to normalize username or email with @sahajo.com domain for new users
 const normalizeEmail = (input) => {
   if (!input) return '';
   let clean = String(input).toLowerCase().trim();
@@ -23,146 +20,237 @@ const normalizeEmail = (input) => {
   return clean;
 };
 
-// Initialize in-memory users list on store if not present
-if (!store.users) {
-  const defaultSalt = 'defaultsalt123';
-  store.users = [
-    {
-      _id: 'usr_admin_default',
-      name: 'Sahajo Administrator',
-      email: 'admin@sahajo.com',
-      passwordHash: hashPassword('admin123', defaultSalt),
-      salt: defaultSalt,
-      securityCodeHash: hashPassword('1234', defaultSalt),
-      role: 'ADMIN',
-      companyName: 'Sahajo Enterprise',
-      createdAt: new Date(),
-    },
-  ];
-}
-
-// Generate simple secure session token
-const generateSessionToken = (user) => {
-  const userId = user._id || user.id || 'usr_admin_default';
-  const normalizedRole =
-    user.role === 'ADMIN'
-      ? 'tenant_admin'
-      : user.role === 'MANAGER' || user.role === 'OPERATOR'
-        ? 'staff'
-        : user.role || 'tenant_admin';
-  const tenantId = user.tenant_id ? String(user.tenant_id) : null;
-  const payload = `${userId}:${user.email}:${normalizedRole}:${tenantId || 'none'}:${Date.now()}`;
-  return (
-    crypto.createHmac('sha256', process.env.JWT_SECRET || 'erp_secret_key_2026').update(payload).digest('hex') +
-    '.' +
-    Buffer.from(
-      JSON.stringify({
-        id: userId,
-        email: user.email,
-        name: user.name,
-        role: normalizedRole,
-        tenant_id: tenantId,
-        companyName: user.companyName || 'StackPulse Enterprise',
-      })
-    ).toString('base64')
-  );
+const formatAuthRole = (role) => {
+  if (role === 'ADMIN') return 'tenant_admin';
+  if (role === 'MANAGER' || role === 'OPERATOR') return 'staff';
+  return role || 'tenant_admin';
 };
 
-// Decode user payload from session token (supports 2-part Express token and 3-part Supabase JWT)
+const getJwtSecret = () => process.env.JWT_SECRET || 'erp_secret_key_2026';
+
+const generateSessionToken = (user) => {
+  const userId = user.id || user._id;
+  const normalizedRole = formatAuthRole(user.role);
+  const tenantId = user.tenant_id ? String(user.tenant_id) : null;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const payloadObj = {
+    id: userId,
+    _id: userId,
+    email: user.email,
+    name: user.name,
+    role: normalizedRole,
+    tenant_id: tenantId,
+    tenantId,
+    companyName: user.companyName || 'Sahajo Enterprise',
+    iat: nowSec,
+    exp: nowSec + 7 * 24 * 60 * 60,
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
+  const signature = crypto.createHmac('sha256', getJwtSecret()).update(payloadB64).digest('hex');
+  return `${signature}.${payloadB64}`;
+};
+
+const verifyTimingSafeHex = (providedHex, expectedHex) => {
+  if (typeof providedHex !== 'string' || typeof expectedHex !== 'string') return false;
+  if (!/^[0-9a-f]+$/i.test(providedHex) || providedHex.length !== expectedHex.length) return false;
+  const providedBuf = Buffer.from(providedHex, 'hex');
+  const expectedBuf = Buffer.from(expectedHex, 'hex');
+  return providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf);
+};
+
 const getUserFromToken = (token) => {
   try {
-    if (!token || !token.includes('.')) return null;
+    if (!token || typeof token !== 'string' || !token.includes('.')) return null;
     const parts = token.split('.');
-    // Base64URL safe decode
-    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const payloadJson = Buffer.from(b64, 'base64').toString('utf-8');
-    const parsed = JSON.parse(payloadJson);
 
-    // 3-part Supabase JWT
-    if (parts.length === 3 && parsed.sub && !parsed.id) {
+    // 2-part Express HMAC-SHA256 session token
+    if (parts.length === 2) {
+      const [sigHex, payloadPart] = parts;
+      if (!sigHex || !payloadPart) return null;
+
+      const expectedHex = crypto.createHmac('sha256', getJwtSecret()).update(payloadPart).digest('hex');
+      if (!verifyTimingSafeHex(sigHex, expectedHex)) return null;
+
+      const b64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
+      const parsed = JSON.parse(Buffer.from(b64, 'base64').toString('utf-8'));
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (!parsed || typeof parsed.exp !== 'number' || nowSec >= parsed.exp) {
+        return null;
+      }
+
+      if (parsed.id && !parsed._id) parsed._id = parsed.id;
+      if (parsed.tenant_id && !parsed.tenantId) parsed.tenantId = parsed.tenant_id;
+      return parsed;
+    }
+
+    // 3-part Supabase JWT (requires SUPABASE_JWT_SECRET for HS256 signature verification)
+    if (parts.length === 3) {
+      const supabaseSecret = process.env.SUPABASE_JWT_SECRET;
+      if (!supabaseSecret) return null;
+
+      const [headerPart, payloadPart, sigPart] = parts;
+      const expectedSig = crypto
+        .createHmac('sha256', supabaseSecret)
+        .update(`${headerPart}.${payloadPart}`)
+        .digest();
+      const providedSig = Buffer.from(sigPart.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+      if (providedSig.length !== expectedSig.length || !crypto.timingSafeEqual(providedSig, expectedSig)) {
+        return null;
+      }
+
+      const b64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
+      const parsed = JSON.parse(Buffer.from(b64, 'base64').toString('utf-8'));
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (!parsed || !parsed.sub || typeof parsed.exp !== 'number' || nowSec >= parsed.exp) {
+        return null;
+      }
+
       return {
         id: parsed.sub,
+        _id: parsed.sub,
         email: parsed.email || '',
         name: parsed.user_metadata?.full_name || parsed.email || 'User',
         role: parsed.user_metadata?.role || 'tenant_admin',
         tenant_id: parsed.user_metadata?.tenant_id || null,
+        tenantId: parsed.user_metadata?.tenant_id || null,
         companyName: parsed.user_metadata?.company_name || 'Manufacturing Enterprise',
         isSupabaseJwt: true,
       };
     }
 
-    return parsed;
+    return null;
   } catch (err) {
     return null;
   }
 };
 
-// Automatically seed default admin account if database is empty and assign unassociated records to admin
+const DEFAULT_PLANS = [
+  {
+    name: 'Starter',
+    price: 1999,
+    billing_cycle: 'monthly',
+    max_users: 5,
+    features: ['Inventory & Raw Materials', 'Dispatch Invoices', 'Party Ledger (Bahi-Khata)'],
+    is_active: true,
+  },
+  {
+    name: 'Growth',
+    price: 4999,
+    billing_cycle: 'monthly',
+    max_users: 20,
+    features: [
+      'Everything in Starter',
+      'Multi-User Staff RBAC & Quick PIN',
+      'Maker-Checker Approvals',
+      'Historical Bills Migration',
+    ],
+    is_active: true,
+  },
+  {
+    name: 'Enterprise',
+    price: 9999,
+    billing_cycle: 'monthly',
+    max_users: 100,
+    features: [
+      'Unlimited Parties & Invoices',
+      'Multi-Branch Support',
+      'Priority Dedicated Support',
+      'Custom ERP Integrations',
+    ],
+    is_active: true,
+  },
+];
+
+const ensureDefaultPlans = async () => {
+  for (const planSpec of DEFAULT_PLANS) {
+    const existing = await basePrisma.plan.findUnique({ where: { name: planSpec.name } });
+    if (!existing) {
+      await basePrisma.plan.create({ data: planSpec });
+    }
+  }
+};
+
+/**
+ * Automatically seeds default plans, superadmin@sahajo.com, and admin@sahajo.com
+ * (plus Sahajo Enterprise tenant & active subscription) in PostgreSQL.
+ */
 const ensureDefaultAdmin = async () => {
   try {
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    if (isDbConnected) {
-      // Migrate any legacy manufacturer or @stackpulse.com accounts to @sahajo.com
-      const legacyAdmin = await User.findOne({ email: 'admin@manufacturer.com' });
-      const oldStackPulseAdmin = await User.findOne({ email: 'admin@stackpulse.com' });
-      let admin = await User.findOne({ email: 'admin@sahajo.com' });
+    await ensureDefaultPlans();
 
-      if (oldStackPulseAdmin && !admin) {
-        oldStackPulseAdmin.email = 'admin@sahajo.com';
-        if (oldStackPulseAdmin.name === 'StackPulse Administrator') oldStackPulseAdmin.name = 'Sahajo Administrator';
-        if (oldStackPulseAdmin.companyName === 'StackPulse Enterprise') oldStackPulseAdmin.companyName = 'Sahajo Enterprise';
-        await oldStackPulseAdmin.save();
-        admin = oldStackPulseAdmin;
-        console.log('[Auth]: Legacy admin@stackpulse.com migrated to admin@sahajo.com.');
-      } else if (oldStackPulseAdmin && admin) {
-        await User.deleteOne({ _id: oldStackPulseAdmin._id });
-        console.log('[Auth]: Purged duplicate legacy admin@stackpulse.com.');
+    const legacyAdmin = await basePrisma.user.findUnique({ where: { email: 'admin@manufacturer.com' } });
+    const oldStackPulseAdmin = await basePrisma.user.findUnique({ where: { email: 'admin@stackpulse.com' } });
+    let admin = await basePrisma.user.findUnique({ where: { email: 'admin@sahajo.com' } });
+
+    if (oldStackPulseAdmin && !admin) {
+      admin = await basePrisma.user.update({
+        where: { id: oldStackPulseAdmin.id },
+        data: {
+          email: 'admin@sahajo.com',
+          name:
+            oldStackPulseAdmin.name === 'StackPulse Administrator'
+              ? 'Sahajo Administrator'
+              : oldStackPulseAdmin.name,
+          companyName:
+            oldStackPulseAdmin.companyName === 'StackPulse Enterprise'
+              ? 'Sahajo Enterprise'
+              : oldStackPulseAdmin.companyName,
+        },
+      });
+      console.log('[Auth]: Legacy admin@stackpulse.com migrated to admin@sahajo.com.');
+    } else if (oldStackPulseAdmin && admin) {
+      await basePrisma.user.delete({ where: { id: oldStackPulseAdmin.id } });
+      console.log('[Auth]: Purged duplicate legacy admin@stackpulse.com.');
+    }
+
+    const remainingLegacyUsers = await basePrisma.user.findMany({
+      where: { email: { endsWith: '@stackpulse.com', mode: 'insensitive' } },
+    });
+    for (const u of remainingLegacyUsers) {
+      const nextEmail = u.email.replace(/@stackpulse\.com$/i, '@sahajo.com').toLowerCase();
+      const conflict = await basePrisma.user.findUnique({ where: { email: nextEmail } });
+      if (!conflict) {
+        await basePrisma.user.update({
+          where: { id: u.id },
+          data: { email: nextEmail },
+        });
+        console.log(`[Auth]: Migrated user to ${nextEmail}.`);
       }
+    }
 
-      // Migrate any remaining @stackpulse.com users in DB to @sahajo.com
-      const remainingLegacyUsers = await User.find({ email: /@stackpulse\.com$/i });
-      for (const u of remainingLegacyUsers) {
-        const nextEmail = u.email.replace(/@stackpulse\.com$/i, '@sahajo.com').toLowerCase();
-        const conflict = await User.findOne({ email: nextEmail });
-        if (!conflict) {
-          u.email = nextEmail;
-          await u.save();
-          console.log(`[Auth]: Migrated user to ${u.email}.`);
-        }
-      }
+    if (legacyAdmin && admin) {
+      await basePrisma.$transaction([
+        basePrisma.party.updateMany({ where: { userId: legacyAdmin.id }, data: { userId: admin.id } }),
+        basePrisma.product.updateMany({ where: { userId: legacyAdmin.id }, data: { userId: admin.id } }),
+        basePrisma.rawMaterial.updateMany({ where: { userId: legacyAdmin.id }, data: { userId: admin.id } }),
+        basePrisma.order.updateMany({ where: { userId: legacyAdmin.id }, data: { userId: admin.id } }),
+        basePrisma.paymentTransaction.updateMany({ where: { userId: legacyAdmin.id }, data: { userId: admin.id } }),
+        basePrisma.user.deleteMany({ where: { email: 'admin@manufacturer.com' } }),
+      ]);
+      console.log('[Auth]: Legacy admin@manufacturer.com purged from DB.');
+    } else if (legacyAdmin && !admin) {
+      admin = await basePrisma.user.update({
+        where: { id: legacyAdmin.id },
+        data: {
+          email: 'admin@sahajo.com',
+          name: 'Sahajo Administrator',
+          companyName: 'Sahajo Enterprise',
+        },
+      });
+      console.log('[Auth]: Legacy admin@manufacturer.com converted to admin@sahajo.com.');
+    }
 
-      if (legacyAdmin && admin) {
-        const Party = require('../models/Party');
-        const Product = require('../models/Product');
-        const RawMaterial = require('../models/RawMaterial');
-        const Order = require('../models/Order');
-        const PaymentTransaction = require('../models/PaymentTransaction');
+    await basePrisma.user.deleteMany({
+      where: { email: { endsWith: '@manufacturer.com', mode: 'insensitive' } },
+    });
 
-        await Party.updateMany({ user: legacyAdmin._id }, { user: admin._id });
-        await Product.updateMany({ user: legacyAdmin._id }, { user: admin._id });
-        await RawMaterial.updateMany({ user: legacyAdmin._id }, { user: admin._id });
-        await Order.updateMany({ user: legacyAdmin._id }, { user: admin._id });
-        await PaymentTransaction.updateMany({ user: legacyAdmin._id }, { user: admin._id });
-
-        await User.deleteMany({ email: 'admin@manufacturer.com' });
-        console.log('[Auth]: Legacy admin@manufacturer.com purged from DB.');
-      } else if (legacyAdmin && !admin) {
-        legacyAdmin.email = 'admin@sahajo.com';
-        legacyAdmin.name = 'Sahajo Administrator';
-        legacyAdmin.companyName = 'Sahajo Enterprise';
-        await legacyAdmin.save();
-        admin = legacyAdmin;
-        console.log('[Auth]: Legacy admin@manufacturer.com converted to admin@sahajo.com.');
-      }
-
-      // Purge any other leftover @manufacturer.com accounts
-      await User.deleteMany({ email: /@manufacturer\.com$/i });
-      if (!admin) {
-        console.log('[Auth]: No admin found in DB. Auto-seeding default Sahajo Admin account...');
-        const salt = generateSalt();
-        const passwordHash = hashPassword('admin123', salt);
-        const securityCodeHash = hashPassword('1234', salt);
-        admin = await User.create({
+    if (!admin) {
+      console.log('[Auth]: No admin found in DB. Auto-seeding default Sahajo Admin account...');
+      const salt = generateSalt();
+      const passwordHash = hashPassword('admin123', salt);
+      const securityCodeHash = hashPassword('1234', salt);
+      admin = await basePrisma.user.create({
+        data: {
           name: 'Sahajo Administrator',
           email: 'admin@sahajo.com',
           passwordHash,
@@ -170,31 +258,100 @@ const ensureDefaultAdmin = async () => {
           securityCodeHash,
           role: 'ADMIN',
           companyName: 'Sahajo Enterprise',
-        });
-        console.log('[Auth]: Default Sahajo Admin user created in DB -> admin@sahajo.com');
-      } else if (!admin.securityCodeHash) {
-        admin.securityCodeHash = hashPassword('1234', admin.salt);
-        await admin.save();
-      }
-
-      // Assign any legacy unassociated records to the default admin so new users get a clean 0 start
-      if (admin) {
-        const Party = require('../models/Party');
-        const Product = require('../models/Product');
-        const RawMaterial = require('../models/RawMaterial');
-        const Order = require('../models/Order');
-        const PaymentTransaction = require('../models/PaymentTransaction');
-
-        const unassignedFilter = { $or: [{ user: { $exists: false } }, { user: null }] };
-        await Party.updateMany(unassignedFilter, { user: admin._id });
-        await Product.updateMany(unassignedFilter, { user: admin._id });
-        await RawMaterial.updateMany(unassignedFilter, { user: admin._id });
-        await Order.updateMany(unassignedFilter, { user: admin._id });
-        await PaymentTransaction.updateMany(unassignedFilter, { user: admin._id });
-
-        return admin;
-      }
+        },
+      });
+      console.log('[Auth]: Default Sahajo Admin user created in DB -> admin@sahajo.com');
+    } else if (!admin.securityCodeHash) {
+      admin = await basePrisma.user.update({
+        where: { id: admin.id },
+        data: { securityCodeHash: hashPassword('1234', admin.salt) },
+      });
     }
+
+    // Ensure default Super Admin exists
+    const existingSuperAdmin = await basePrisma.user.findUnique({ where: { email: 'superadmin@sahajo.com' } });
+    if (!existingSuperAdmin) {
+      const saSalt = generateSalt();
+      await basePrisma.user.create({
+        data: {
+          name: 'Founder & Super Admin',
+          email: 'superadmin@sahajo.com',
+          passwordHash: hashPassword('superadmin123', saSalt),
+          salt: saSalt,
+          securityCodeHash: hashPassword('1234', saSalt),
+          role: 'super_admin',
+          tenant_id: null,
+          companyName: 'Sahajo SaaS HQ',
+        },
+      });
+      console.log('[Auth]: Default Super Admin created in DB -> superadmin@sahajo.com');
+    }
+
+    // Ensure default admin has a dedicated Tenant & active Subscription in PostgreSQL
+    if (admin && !admin.tenant_id) {
+      let defaultTenant = await basePrisma.tenant.findFirst({
+        where: { email: 'admin@sahajo.com' },
+      });
+
+      if (!defaultTenant) {
+        defaultTenant = await basePrisma.$transaction(async (tx) => {
+          const tenant = await tx.tenant.create({
+            data: {
+              company_name: 'Sahajo Enterprise',
+              owner_name: 'Sahajo Administrator',
+              email: 'admin@sahajo.com',
+              phone: '+91 98201 12345',
+              gst_number: '27AAACS1234A1Z5',
+              city_state: 'Mumbai, Maharashtra',
+              status: 'active',
+            },
+          });
+
+          const plan =
+            (await tx.plan.findFirst({ where: { name: 'Enterprise' } })) ||
+            (await tx.plan.findFirst());
+
+          if (plan) {
+            const renewalDate = new Date();
+            renewalDate.setDate(renewalDate.getDate() + 365);
+
+            await tx.subscription.create({
+              data: {
+                tenant_id: tenant.id,
+                plan_id: plan.id,
+                amount_paid: plan.price,
+                start_date: new Date(),
+                renewal_date: renewalDate,
+                grace_period_days: 3,
+                payment_status: 'paid',
+                payment_mode: 'Bank_Transfer',
+                transaction_ref: 'INIT-SAHAJO-2026',
+                notes: 'Default Sahajo Enterprise subscription',
+              },
+            });
+          }
+
+          return tenant;
+        });
+      }
+
+      admin = await basePrisma.user.update({
+        where: { id: admin.id },
+        data: { tenant_id: defaultTenant.id },
+      });
+    }
+
+    if (admin) {
+      await Promise.all([
+        basePrisma.party.updateMany({ where: { userId: null }, data: { userId: admin.id } }),
+        basePrisma.product.updateMany({ where: { userId: null }, data: { userId: admin.id } }),
+        basePrisma.rawMaterial.updateMany({ where: { userId: null }, data: { userId: admin.id } }),
+        basePrisma.order.updateMany({ where: { userId: null }, data: { userId: admin.id } }),
+        basePrisma.paymentTransaction.updateMany({ where: { userId: null }, data: { userId: admin.id } }),
+      ]);
+      return admin;
+    }
+
     return null;
   } catch (err) {
     console.warn('[Auth Warning]: DB check skipped:', err.message);
@@ -202,15 +359,6 @@ const ensureDefaultAdmin = async () => {
   }
 };
 
-const { checkTenantAccessStatus } = require('../services/renewalEngine');
-
-const formatAuthRole = (role) => {
-  if (role === 'ADMIN') return 'tenant_admin';
-  if (role === 'MANAGER' || role === 'OPERATOR') return 'staff';
-  return role || 'tenant_admin';
-};
-
-// Login Controller
 exports.login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
@@ -224,7 +372,6 @@ exports.login = async (req, res, next) => {
 
     const cleanEmail = normalizeEmail(email);
 
-    // Explicitly reject retired legacy domains
     if (cleanEmail === 'admin@manufacturer.com' || cleanEmail.endsWith('@manufacturer.com')) {
       return res.status(401).json({
         success: false,
@@ -240,23 +387,7 @@ exports.login = async (req, res, next) => {
       });
     }
 
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-
-    let user = null;
-
-    if (isDbConnected) {
-      user = await User.findOne({ email: cleanEmail });
-    }
-
-    // Fallback to in-memory store if DB not connected or user not in DB
-    if (!user && Array.isArray(store.users)) {
-      user = store.users.find((u) => u.email.toLowerCase() === cleanEmail);
-    }
-
-    // Direct check for default admin credentials if DB user was not loaded
-    if (!user && cleanEmail === 'admin@sahajo.com' && password === 'admin123') {
-      user = Array.isArray(store.users) ? store.users.find((u) => u.email === 'admin@sahajo.com') : null;
-    }
+    const user = await basePrisma.user.findUnique({ where: { email: cleanEmail } });
 
     if (!user) {
       return res.status(404).json({
@@ -278,53 +409,34 @@ exports.login = async (req, res, next) => {
     const normalizedRole = formatAuthRole(user.role);
     const tenantId = user.tenant_id ? String(user.tenant_id) : null;
 
-    // If staff user logs in, verify their OrgMember active status and load custom_permissions
     let staffPermissions = null;
     let memberRole = null;
     let memberId = null;
-    if (normalizedRole === 'staff' && tenantId) {
-      let member = null;
-      if (isDbConnected && mongoose.Types.ObjectId.isValid(tenantId)) {
-        const OrgMember = require('../models/OrgMember');
-        member = await OrgMember.findOne({
+    if (normalizedRole === 'staff' && tenantId && isValidUuid(tenantId)) {
+      const member = await basePrisma.orgMember.findFirst({
+        where: {
           tenant_id: tenantId,
-          $or: [{ user_id: user._id }, { email: user.email }],
+          OR: [{ user_id: user.id }, { email: user.email }],
+        },
+      });
+      if (member) {
+        if (!member.is_active) {
+          return res.status(403).json({
+            success: false,
+            message: 'Your staff access has been deactivated by your organization admin.',
+          });
+        }
+        await basePrisma.orgMember.update({
+          where: { id: member.id },
+          data: { last_login_at: new Date() },
         });
-        if (member) {
-          if (!member.is_active) {
-            return res.status(403).json({
-              success: false,
-              message: 'Your staff access has been deactivated by your organization admin.',
-            });
-          }
-          member.last_login_at = new Date();
-          await member.save();
-          staffPermissions = member.custom_permissions;
-          memberRole = member.role;
-          memberId = String(member._id);
-        }
-      } else if (Array.isArray(store.orgMembers)) {
-        member = store.orgMembers.find(
-          (m) =>
-            String(m.tenant_id) === tenantId &&
-            (String(m.user_id) === String(user._id) || m.email === user.email)
-        );
-        if (member) {
-          if (!member.is_active) {
-            return res.status(403).json({
-              success: false,
-              message: 'Your staff access has been deactivated by your organization admin.',
-            });
-          }
-          member.last_login_at = new Date();
-          staffPermissions = member.custom_permissions;
-          memberRole = member.role;
-          memberId = String(member._id);
-        }
+        staffPermissions = member.custom_permissions;
+        memberRole = member.role;
+        memberId = String(member.id);
       }
     }
 
-    const token = generateSessionToken({ ...(user.toObject ? user.toObject() : user), role: normalizedRole, tenant_id: tenantId });
+    const token = generateSessionToken({ ...user, role: normalizedRole, tenant_id: tenantId });
 
     let tenantAccess = { allowed: true, status: 'active', tenant: null, subscription: null };
     if (normalizedRole !== 'super_admin' && tenantId) {
@@ -336,7 +448,8 @@ exports.login = async (req, res, next) => {
       message: 'Login successful',
       token,
       user: {
-        id: user._id,
+        id: user.id,
+        _id: user.id,
         name: user.name,
         email: user.email,
         role: normalizedRole,
@@ -344,9 +457,10 @@ exports.login = async (req, res, next) => {
         memberId,
         custom_permissions: staffPermissions,
         tenant_id: tenantId,
+        tenantId,
         companyName: tenantAccess.tenant?.company_name || user.companyName,
-        tenant: tenantAccess.tenant || null,
-        subscription: tenantAccess.subscription || null,
+        tenant: tenantAccess.tenant ? mapRecord(tenantAccess.tenant) : null,
+        subscription: tenantAccess.subscription ? mapRecord(tenantAccess.subscription) : null,
         subscriptionAllowed: tenantAccess.allowed,
         subscriptionStatus: tenantAccess.status,
       },
@@ -356,7 +470,6 @@ exports.login = async (req, res, next) => {
   }
 };
 
-// Register Controller
 exports.register = async (req, res, next) => {
   try {
     const { name, email, password, role, companyName, secretCode } = req.body;
@@ -369,15 +482,16 @@ exports.register = async (req, res, next) => {
     }
 
     const cleanEmail = normalizeEmail(email);
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
 
-    let existingUser = null;
-    if (isDbConnected) {
-      existingUser = await User.findOne({ email: cleanEmail });
-    } else if (Array.isArray(store.users)) {
-      existingUser = store.users.find((u) => u.email.toLowerCase() === cleanEmail);
+    if (cleanEmail.endsWith('@stackpulse.com')) {
+      return res.status(400).json({
+        success: false,
+        code: 'LEGACY_DOMAIN_RETIRED',
+        message: 'The @stackpulse.com domain has been retired. Please register with an @sahajo.com or valid email.',
+      });
     }
 
+    const existingUser = await basePrisma.user.findUnique({ where: { email: cleanEmail } });
     if (existingUser) {
       return res.status(400).json({
         success: false,
@@ -387,158 +501,114 @@ exports.register = async (req, res, next) => {
 
     const salt = generateSalt();
     const passwordHash = hashPassword(password, salt);
-
-    // Hash secret recovery code (defaults to '1234' if omitted)
-    const cleanSecretCode = (secretCode && String(secretCode).trim()) ? String(secretCode).trim().toLowerCase() : '1234';
+    const cleanSecretCode = secretCode && String(secretCode).trim() ? String(secretCode).trim().toLowerCase() : '1234';
     const securityCodeHash = hashPassword(cleanSecretCode, salt);
 
-    // Prevent self-registration as super_admin
     const normalizedRole = role === 'staff' || role === 'MANAGER' || role === 'OPERATOR' ? 'staff' : 'tenant_admin';
     const cleanCompany = (companyName && companyName.trim()) || 'Manufacturing Enterprise';
 
-    let newTenantId = null;
-    let tenantObj = null;
-    let subObj = null;
-
-    if (isDbConnected) {
-      const Tenant = require('../models/Tenant');
-      const Plan = require('../models/Plan');
-      const Subscription = require('../models/Subscription');
-      const AdminAuditLog = require('../models/AdminAuditLog');
-
-      tenantObj = await Tenant.create({
-        company_name: cleanCompany,
-        owner_name: name.trim(),
-        email: cleanEmail,
-        phone: req.body.phone || 'N/A',
-        status: 'trial',
-      });
-      newTenantId = tenantObj._id;
-
-      let starterPlan = (await Plan.findOne({ name: 'Starter' })) || (await Plan.findOne({}));
-      if (!starterPlan) {
-        starterPlan = await Plan.create({
-          name: 'Starter',
-          price: 1999,
-          billing_cycle: 'monthly',
-          max_users: 5,
-          features: ['Inventory & Raw Materials', 'Dispatch Invoices', 'Party Ledger (Bahi-Khata)'],
-          is_active: true,
-        });
-      }
-      if (starterPlan) {
-        const renewalDate = new Date();
-        renewalDate.setDate(renewalDate.getDate() + 14);
-        subObj = await Subscription.create({
-          tenant_id: tenantObj._id,
-          plan_id: starterPlan._id,
-          amount_paid: 0,
-          start_date: new Date(),
-          renewal_date: renewalDate,
-          grace_period_days: 3,
-          payment_status: 'pending',
-          payment_mode: 'Other',
-          notes: '14-day self-serve trial',
-        });
-        subObj = await Subscription.findById(subObj._id).populate('plan_id').lean();
-      }
-
-      await AdminAuditLog.create({
-        admin_email: cleanEmail,
-        tenant_id: tenantObj._id,
-        action: 'TENANT_CREATED',
-        details: {
+    const { tenantObj, subObj, newUserObj } = await basePrisma.$transaction(async (tx) => {
+      const tenant = await tx.tenant.create({
+        data: {
           company_name: cleanCompany,
           owner_name: name.trim(),
           email: cleanEmail,
-          source: 'self_registration',
+          phone: req.body.phone && String(req.body.phone).trim() ? String(req.body.phone).trim() : 'N/A',
+          status: 'trial',
         },
       });
-    } else {
-      newTenantId = `ten_${Date.now()}`;
-      const renewalDate = new Date(Date.now() + 14 * 86400000);
-      tenantObj = {
-        _id: newTenantId,
-        company_name: cleanCompany,
-        owner_name: name.trim(),
-        email: cleanEmail,
-        phone: req.body.phone || 'N/A',
-        status: 'trial',
-        created_at: new Date(),
-      };
-      if (Array.isArray(store.tenants)) store.tenants.push(tenantObj);
-      const starterPlan = (store.plans || [])[0] || null;
-      if (starterPlan && Array.isArray(store.subscriptions)) {
-        subObj = {
-          _id: `sub_${Date.now()}`,
-          tenant_id: newTenantId,
-          plan_id: starterPlan._id,
-          amount_paid: 0,
-          start_date: new Date(),
-          renewal_date: renewalDate,
-          grace_period_days: 3,
-          payment_status: 'pending',
-          payment_mode: 'Other',
-          notes: '14-day self-serve trial',
-        };
-        store.subscriptions.push(subObj);
-        subObj = { ...subObj, plan_id: starterPlan };
+
+      let starterPlan = (await tx.plan.findFirst({ where: { name: 'Starter' } })) || (await tx.plan.findFirst());
+      if (!starterPlan) {
+        starterPlan = await tx.plan.create({
+          data: DEFAULT_PLANS[0],
+        });
       }
-    }
 
-    const userPayload = {
-      name: name.trim(),
-      email: cleanEmail,
-      passwordHash,
-      salt,
-      securityCodeHash,
-      role: normalizedRole,
-      tenant_id: newTenantId,
-      companyName: cleanCompany,
-    };
+      let sub = null;
+      if (starterPlan) {
+        const renewalDate = new Date();
+        renewalDate.setDate(renewalDate.getDate() + 14);
+        sub = await tx.subscription.create({
+          data: {
+            tenant_id: tenant.id,
+            plan_id: starterPlan.id,
+            amount_paid: 0,
+            start_date: new Date(),
+            renewal_date: renewalDate,
+            grace_period_days: 3,
+            payment_status: 'pending',
+            payment_mode: 'Other',
+            notes: '14-day self-serve trial',
+          },
+          include: { plan: true },
+        });
+      }
 
-    let newUserObj = null;
+      await tx.adminAuditLog.create({
+        data: {
+          admin_email: cleanEmail,
+          tenant_id: tenant.id,
+          action: 'TENANT_CREATED',
+          details: {
+            company_name: cleanCompany,
+            owner_name: name.trim(),
+            email: cleanEmail,
+            source: 'self_registration',
+          },
+        },
+      });
 
-    if (isDbConnected) {
-      const createdUser = await User.create(userPayload);
-      newUserObj = createdUser.toObject();
-    } else {
-      newUserObj = {
-        _id: `usr_${Date.now()}`,
-        ...userPayload,
-        createdAt: new Date(),
-      };
-    }
-    // Always keep in memory store updated as well
-    if (Array.isArray(store.users)) {
-      store.users.push(newUserObj);
-    }
+      const createdUser = await tx.user.create({
+        data: {
+          name: name.trim(),
+          email: cleanEmail,
+          passwordHash,
+          salt,
+          securityCodeHash,
+          role: normalizedRole,
+          tenant_id: tenant.id,
+          companyName: cleanCompany,
+        },
+      });
+
+      return { tenantObj: tenant, subObj: sub, newUserObj: createdUser };
+    });
 
     const token = generateSessionToken(newUserObj);
+    const mappedTenant = mapRecord(tenantObj);
+    const mappedSub = subObj ? mapRecord(subObj, { plan_id: subObj.plan ? mapRecord(subObj.plan) : subObj.plan_id }) : null;
 
     return res.status(201).json({
       success: true,
       message: 'User registered successfully',
       token,
       user: {
-        id: newUserObj._id,
+        id: newUserObj.id,
+        _id: newUserObj.id,
         name: newUserObj.name,
         email: newUserObj.email,
         role: normalizedRole,
-        tenant_id: newTenantId ? String(newTenantId) : null,
+        tenant_id: String(tenantObj.id),
+        tenantId: String(tenantObj.id),
         companyName: newUserObj.companyName,
-        tenant: tenantObj,
-        subscription: subObj,
+        tenant: mappedTenant,
+        subscription: mappedSub,
         subscriptionAllowed: true,
         subscriptionStatus: 'trial',
       },
     });
   } catch (error) {
+    if (error.code === 'P2002') {
+      return res.status(409).json({
+        success: false,
+        message: 'An account or organization with this email already exists.',
+      });
+    }
     return res.status(500).json({ success: false, message: error.message || 'Registration server error' });
   }
 };
 
-// Reset Password Controller with Secret Code
 exports.resetPassword = async (req, res, next) => {
   try {
     const { email, secretCode, newPassword } = req.body;
@@ -560,7 +630,6 @@ exports.resetPassword = async (req, res, next) => {
     const cleanEmail = normalizeEmail(email);
     const cleanSecretCode = String(secretCode).trim().toLowerCase();
 
-    // Reject retired legacy domains
     if (cleanEmail === 'admin@manufacturer.com' || cleanEmail.endsWith('@manufacturer.com')) {
       return res.status(400).json({
         success: false,
@@ -575,15 +644,7 @@ exports.resetPassword = async (req, res, next) => {
       });
     }
 
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-
-    let user = null;
-
-    if (isDbConnected) {
-      user = await User.findOne({ email: cleanEmail });
-    } else if (Array.isArray(store.users)) {
-      user = store.users.find((u) => u.email.toLowerCase() === cleanEmail);
-    }
+    const user = await basePrisma.user.findUnique({ where: { email: cleanEmail } });
 
     if (!user) {
       return res.status(404).json({
@@ -596,8 +657,6 @@ exports.resetPassword = async (req, res, next) => {
 
     let isSecretValid = false;
     if (user.securityCodeHash && user.securityCodeHash === computedSecretHash) {
-      isSecretValid = true;
-    } else if (user.securityCode && String(user.securityCode).toLowerCase().trim() === cleanSecretCode) {
       isSecretValid = true;
     } else if (!user.securityCodeHash && (cleanSecretCode === '1234' || cleanSecretCode === 'admin123')) {
       isSecretValid = true;
@@ -614,21 +673,14 @@ exports.resetPassword = async (req, res, next) => {
     const newPasswordHash = hashPassword(newPassword, newSalt);
     const newSecurityCodeHash = hashPassword(cleanSecretCode, newSalt);
 
-    if (isDbConnected && typeof user.save === 'function') {
-      user.salt = newSalt;
-      user.passwordHash = newPasswordHash;
-      user.securityCodeHash = newSecurityCodeHash;
-      await user.save();
-    }
-
-    if (Array.isArray(store.users)) {
-      const memUser = store.users.find((u) => u.email.toLowerCase() === cleanEmail);
-      if (memUser) {
-        memUser.salt = newSalt;
-        memUser.passwordHash = newPasswordHash;
-        memUser.securityCodeHash = newSecurityCodeHash;
-      }
-    }
+    await basePrisma.user.update({
+      where: { id: user.id },
+      data: {
+        salt: newSalt,
+        passwordHash: newPasswordHash,
+        securityCodeHash: newSecurityCodeHash,
+      },
+    });
 
     return res.json({
       success: true,
@@ -639,7 +691,6 @@ exports.resetPassword = async (req, res, next) => {
   }
 };
 
-// Get Me Controller
 exports.getMe = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
@@ -648,28 +699,90 @@ exports.getMe = async (req, res, next) => {
     }
 
     const token = authHeader.split(' ')[1];
-    const decoded = getUserFromToken(token);
+    const allowOfflineTokens =
+      process.env.NODE_ENV !== 'production' && process.env.ALLOW_OFFLINE_TOKENS === 'true';
 
+    if (allowOfflineTokens && token === 'offline_token_admin_2026') {
+      return res.json({
+        success: true,
+        user: {
+          id: 'usr_admin_default',
+          _id: 'usr_admin_default',
+          name: 'Sahajo Administrator',
+          email: 'admin@sahajo.com',
+          role: 'tenant_admin',
+          tenant_id: 'ten_default_001',
+          tenantId: 'ten_default_001',
+          companyName: 'Sahajo Enterprise',
+          subscriptionAllowed: true,
+          subscriptionStatus: 'active',
+        },
+      });
+    }
+    if (allowOfflineTokens && token === 'offline_token_super_admin_2026') {
+      return res.json({
+        success: true,
+        user: {
+          id: 'usr_super_admin',
+          _id: 'usr_super_admin',
+          name: 'Founder & Super Admin',
+          email: 'superadmin@sahajo.com',
+          role: 'super_admin',
+          tenant_id: null,
+          tenantId: null,
+          companyName: 'Sahajo SaaS HQ',
+        },
+      });
+    }
+
+    const decoded = getUserFromToken(token);
     if (!decoded) {
       return res.status(401).json({ success: false, message: 'Invalid or expired session token' });
     }
 
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-
     let user = null;
-    if (isDbConnected) {
-      user = await User.findById(decoded.id).select('-passwordHash -salt');
+    if (decoded.id && isValidUuid(String(decoded.id))) {
+      user = await basePrisma.user.findUnique({
+        where: { id: String(decoded.id) },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          tenant_id: true,
+          companyName: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+    }
+
+    if (!user && decoded.email) {
+      user = await basePrisma.user.findUnique({
+        where: { email: String(decoded.email).toLowerCase().trim() },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          tenant_id: true,
+          companyName: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
     }
 
     if (!user) {
-      user = store.users.find((u) => u._id === decoded.id || u.email === decoded.email);
-    }
-
-    if (!user) {
+      const fallbackTenantId = decoded.tenant_id || decoded.tenantId || null;
       return res.json({
         success: true,
         user: {
           ...decoded,
+          id: decoded.id,
+          _id: decoded.id,
+          tenant_id: fallbackTenantId,
+          tenantId: fallbackTenantId,
           role: formatAuthRole(decoded.role),
         },
       });
@@ -677,6 +790,24 @@ exports.getMe = async (req, res, next) => {
 
     const normalizedRole = formatAuthRole(user.role);
     const tenantId = user.tenant_id ? String(user.tenant_id) : null;
+
+    let staffPermissions = null;
+    let memberRole = null;
+    let memberId = null;
+    if (normalizedRole === 'staff' && tenantId && isValidUuid(tenantId)) {
+      const member = await basePrisma.orgMember.findFirst({
+        where: {
+          tenant_id: tenantId,
+          OR: [{ user_id: user.id }, { email: user.email }],
+        },
+      });
+      if (member) {
+        staffPermissions = member.custom_permissions;
+        memberRole = member.role;
+        memberId = String(member.id);
+      }
+    }
+
     let tenantAccess = { allowed: true, status: 'active', tenant: null, subscription: null };
     if (normalizedRole !== 'super_admin' && tenantId) {
       tenantAccess = await checkTenantAccessStatus(tenantId);
@@ -685,14 +816,19 @@ exports.getMe = async (req, res, next) => {
     return res.json({
       success: true,
       user: {
-        id: user._id || decoded.id,
+        id: user.id,
+        _id: user.id,
         name: user.name,
         email: user.email,
         role: normalizedRole,
+        memberRole,
+        memberId,
+        custom_permissions: staffPermissions,
         tenant_id: tenantId,
+        tenantId,
         companyName: tenantAccess.tenant?.company_name || user.companyName,
-        tenant: tenantAccess.tenant || null,
-        subscription: tenantAccess.subscription || null,
+        tenant: tenantAccess.tenant ? mapRecord(tenantAccess.tenant) : null,
+        subscription: tenantAccess.subscription ? mapRecord(tenantAccess.subscription) : null,
         subscriptionAllowed: tenantAccess.allowed,
         subscriptionStatus: tenantAccess.status,
       },
@@ -702,7 +838,6 @@ exports.getMe = async (req, res, next) => {
   }
 };
 
-// Update Profile / Company Name Controller
 exports.updateProfile = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
@@ -718,37 +853,47 @@ exports.updateProfile = async (req, res, next) => {
     }
 
     const { companyName, name } = req.body;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
+    const updateData = {};
+    if (companyName !== undefined) updateData.companyName = companyName;
+    if (name !== undefined) updateData.name = name;
 
     let user = null;
-    if (isDbConnected) {
-      user = await User.findById(decoded.id);
-      if (user) {
-        if (companyName !== undefined) user.companyName = companyName;
-        if (name !== undefined) user.name = name;
-        await user.save();
+    if (decoded.id && isValidUuid(String(decoded.id))) {
+      const existing = await basePrisma.user.findUnique({ where: { id: String(decoded.id) } });
+      if (existing) {
+        user = await basePrisma.user.update({
+          where: { id: existing.id },
+          data: updateData,
+        });
+      }
+    } else if (decoded.email) {
+      const existing = await basePrisma.user.findUnique({
+        where: { email: String(decoded.email).toLowerCase().trim() },
+      });
+      if (existing) {
+        user = await basePrisma.user.update({
+          where: { id: existing.id },
+          data: updateData,
+        });
       }
     }
 
-    // Update in-memory store as well
-    const memUser = store.users.find((u) => u._id === decoded.id || u.email === decoded.email);
-    if (memUser) {
-      if (companyName !== undefined) memUser.companyName = companyName;
-      if (name !== undefined) memUser.name = name;
-    }
-
-    const updatedUserObj = {
-      id: user ? user._id : (memUser ? memUser._id : decoded.id),
-      name: user ? user.name : (memUser ? memUser.name : (name || decoded.name)),
-      email: user ? user.email : (memUser ? memUser.email : decoded.email),
-      role: user ? user.role : (memUser ? memUser.role : decoded.role),
-      companyName: user ? user.companyName : (memUser ? memUser.companyName : (companyName || 'Manufacturing ERP Enterprise')),
-    };
+    const userId = user ? user.id : decoded.id;
+    const tenantId = user?.tenant_id ? String(user.tenant_id) : decoded.tenant_id || null;
 
     return res.json({
       success: true,
       message: 'Profile updated successfully',
-      user: updatedUserObj,
+      user: {
+        id: userId,
+        _id: userId,
+        name: user ? user.name : name || decoded.name,
+        email: user ? user.email : decoded.email,
+        role: user ? formatAuthRole(user.role) : formatAuthRole(decoded.role),
+        tenant_id: tenantId,
+        tenantId,
+        companyName: user ? user.companyName : companyName || 'Manufacturing ERP Enterprise',
+      },
     });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message || 'Error updating profile' });
@@ -757,4 +902,3 @@ exports.updateProfile = async (req, res, next) => {
 
 exports.ensureDefaultAdmin = ensureDefaultAdmin;
 exports.getUserFromToken = getUserFromToken;
-

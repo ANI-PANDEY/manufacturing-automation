@@ -1,13 +1,11 @@
-const mongoose = require('mongoose');
-const Tenant = require('../models/Tenant');
-const Subscription = require('../models/Subscription');
-const store = require('../utils/inMemoryStore');
+const { basePrisma } = require('../config/db');
+const { isValidUuid, mapRecord, toNumber } = require('../utils/prismaHelpers');
 
 /**
- * Automated Renewal Status Engine (Step 5)
+ * Automated Renewal Status Engine
  * Evaluates all active/trial/expiring_soon subscriptions:
  * - If 0 <= (renewal_date - today) <= 7 days -> tenant.status = 'expiring_soon'
- * - If today > renewal_date (past grace period or past renewal_date) -> tenant.status = 'expired', subscription.payment_status = 'overdue'
+ * - If today > renewal_date -> tenant.status = 'expired', subscription.payment_status = 'overdue'
  */
 const evaluateSubscriptions = async () => {
   const now = new Date();
@@ -15,61 +13,57 @@ const evaluateSubscriptions = async () => {
   let updatedCount = 0;
 
   try {
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
+    const tenants = await basePrisma.tenant.findMany({
+      where: { status: { not: 'suspended' } },
+    });
 
-    if (isDbConnected) {
-      const tenants = await Tenant.find({ status: { $ne: 'suspended' } });
-      for (const tenant of tenants) {
-        const latestSub = await Subscription.findOne({ tenant_id: tenant._id }).sort({ renewal_date: -1 });
-        if (!latestSub || !latestSub.renewal_date) continue;
+    for (const tenant of tenants) {
+      const latestSub = await basePrisma.subscription.findFirst({
+        where: { tenant_id: tenant.id },
+        orderBy: { renewal_date: 'desc' },
+      });
+      if (!latestSub || !latestSub.renewal_date) continue;
 
-        const renewalDate = new Date(latestSub.renewal_date);
-        const daysRemaining = Math.ceil((renewalDate.getTime() - now.getTime()) / msPerDay);
+      const renewalDate = new Date(latestSub.renewal_date);
+      const daysRemaining = Math.ceil((renewalDate.getTime() - now.getTime()) / msPerDay);
 
-        if (daysRemaining < 0) {
-          if (tenant.status !== 'expired') {
-            tenant.status = 'expired';
-            await tenant.save();
-            updatedCount++;
-          }
-          if (latestSub.payment_status !== 'overdue') {
-            latestSub.payment_status = 'overdue';
-            await latestSub.save();
-          }
-        } else if (daysRemaining >= 0 && daysRemaining <= 7) {
-          if (tenant.status !== 'expiring_soon') {
-            tenant.status = 'expiring_soon';
-            await tenant.save();
-            updatedCount++;
-          }
-        } else if (daysRemaining > 7 && tenant.status === 'expiring_soon') {
-          tenant.status = latestSub.amount_paid > 0 ? 'active' : 'trial';
-          await tenant.save();
+      if (daysRemaining < 0) {
+        const ops = [];
+        if (tenant.status !== 'expired') {
+          ops.push(
+            basePrisma.tenant.update({
+              where: { id: tenant.id },
+              data: { status: 'expired' },
+            })
+          );
           updatedCount++;
         }
-      }
-    } else if (Array.isArray(store.tenants) && Array.isArray(store.subscriptions)) {
-      for (const tenant of store.tenants) {
-        if (tenant.status === 'suspended') continue;
-        const subs = store.subscriptions
-          .filter((s) => String(s.tenant_id) === String(tenant._id))
-          .sort((a, b) => new Date(b.renewal_date) - new Date(a.renewal_date));
-        const latestSub = subs[0];
-        if (!latestSub || !latestSub.renewal_date) continue;
-
-        const daysRemaining = Math.ceil((new Date(latestSub.renewal_date).getTime() - now.getTime()) / msPerDay);
-        if (daysRemaining < 0) {
-          if (tenant.status !== 'expired') {
-            tenant.status = 'expired';
-            updatedCount++;
-          }
-          latestSub.payment_status = 'overdue';
-        } else if (daysRemaining >= 0 && daysRemaining <= 7) {
-          if (tenant.status !== 'expiring_soon') {
-            tenant.status = 'expiring_soon';
-            updatedCount++;
-          }
+        if (latestSub.payment_status !== 'overdue') {
+          ops.push(
+            basePrisma.subscription.update({
+              where: { id: latestSub.id },
+              data: { payment_status: 'overdue' },
+            })
+          );
         }
+        if (ops.length > 0) {
+          await basePrisma.$transaction(ops);
+        }
+      } else if (daysRemaining >= 0 && daysRemaining <= 7) {
+        if (tenant.status !== 'expiring_soon') {
+          await basePrisma.tenant.update({
+            where: { id: tenant.id },
+            data: { status: 'expiring_soon' },
+          });
+          updatedCount++;
+        }
+      } else if (daysRemaining > 7 && tenant.status === 'expiring_soon') {
+        const nextStatus = toNumber(latestSub.amount_paid) > 0 ? 'active' : 'trial';
+        await basePrisma.tenant.update({
+          where: { id: tenant.id },
+          data: { status: nextStatus },
+        });
+        updatedCount++;
       }
     }
 
@@ -87,40 +81,40 @@ const evaluateSubscriptions = async () => {
  * Evaluate a single tenant's subscription status on login / auth check
  */
 const checkTenantAccessStatus = async (tenantId) => {
-  if (!tenantId) return { allowed: true, status: 'active' };
-  const now = new Date();
-  const msPerDay = 86400000;
-  const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-
-  let tenant = null;
-  let sub = null;
-
-  if (isDbConnected && mongoose.Types.ObjectId.isValid(tenantId)) {
-    tenant = await Tenant.findById(tenantId).lean();
-    if (tenant) {
-      sub = await Subscription.findOne({ tenant_id: tenant._id })
-        .sort({ renewal_date: -1 })
-        .populate('plan_id')
-        .lean();
-    }
-  } else if (Array.isArray(store.tenants)) {
-    tenant = store.tenants.find((t) => String(t._id) === String(tenantId));
-    if (tenant) {
-      const subs = (store.subscriptions || [])
-        .filter((s) => String(s.tenant_id) === String(tenant._id))
-        .sort((a, b) => new Date(b.renewal_date) - new Date(a.renewal_date));
-      sub = subs[0] || null;
-      if (sub && typeof sub.plan_id === 'string') {
-        const plan = (store.plans || []).find((p) => String(p._id) === String(sub.plan_id));
-        if (plan) sub = { ...sub, plan_id: plan };
-      }
-    }
+  if (!tenantId || !isValidUuid(String(tenantId))) {
+    return { allowed: true, status: 'active' };
   }
 
-  if (!tenant) return { allowed: true, status: 'active' };
+  const now = new Date();
+  const msPerDay = 86400000;
+
+  let tenant = await basePrisma.tenant.findUnique({
+    where: { id: String(tenantId) },
+  });
+
+  if (!tenant) {
+    return { allowed: true, status: 'active' };
+  }
+
+  const sub = await basePrisma.subscription.findFirst({
+    where: { tenant_id: tenant.id },
+    orderBy: { renewal_date: 'desc' },
+    include: { plan: true },
+  });
+
+  const mappedSub = sub
+    ? mapRecord(sub, {
+        plan_id: sub.plan ? mapRecord(sub.plan) : sub.plan_id,
+      })
+    : null;
 
   if (tenant.status === 'suspended') {
-    return { allowed: false, status: 'suspended', tenant, subscription: sub };
+    return {
+      allowed: false,
+      status: 'suspended',
+      tenant: mapRecord(tenant),
+      subscription: mappedSub,
+    };
   }
 
   if (sub && sub.renewal_date) {
@@ -130,42 +124,53 @@ const checkTenantAccessStatus = async (tenantId) => {
     const daysRemaining = Math.ceil((renewalDate.getTime() - now.getTime()) / msPerDay);
 
     if (now > graceDeadline || tenant.status === 'expired') {
-      // Past grace period -> lock out
-      if (now > graceDeadline && isDbConnected && tenant.status !== 'expired') {
-        await Tenant.updateOne({ _id: tenant._id }, { status: 'expired' });
-        await Subscription.updateOne({ _id: sub._id }, { payment_status: 'overdue' });
+      if (now > graceDeadline && tenant.status !== 'expired') {
+        await basePrisma.$transaction([
+          basePrisma.tenant.update({
+            where: { id: tenant.id },
+            data: { status: 'expired' },
+          }),
+          basePrisma.subscription.update({
+            where: { id: sub.id },
+            data: { payment_status: 'overdue' },
+          }),
+        ]);
       }
       return {
         allowed: false,
         status: 'expired',
-        tenant: { ...tenant, status: 'expired' },
-        subscription: sub,
+        tenant: mapRecord(tenant, { status: 'expired' }),
+        subscription: mappedSub,
         daysRemaining,
       };
     }
 
     if (daysRemaining >= 0 && daysRemaining <= 7 && tenant.status !== 'expiring_soon') {
-      if (isDbConnected) {
-        await Tenant.updateOne({ _id: tenant._id }, { status: 'expiring_soon' });
-      }
-      tenant = { ...tenant, status: 'expiring_soon' };
+      tenant = await basePrisma.tenant.update({
+        where: { id: tenant.id },
+        data: { status: 'expiring_soon' },
+      });
     }
 
     return {
       allowed: true,
       status: tenant.status,
-      tenant,
-      subscription: sub,
+      tenant: mapRecord(tenant),
+      subscription: mappedSub,
       daysRemaining,
     };
   }
 
-  return { allowed: true, status: tenant.status, tenant, subscription: sub };
+  return {
+    allowed: true,
+    status: tenant.status,
+    tenant: mapRecord(tenant),
+    subscription: mappedSub,
+  };
 };
 
 let renewalTimer = null;
 const startRenewalCron = () => {
-  // Run immediately on startup, then every 24 hours (daily scheduled job)
   evaluateSubscriptions();
   if (!renewalTimer) {
     renewalTimer = setInterval(evaluateSubscriptions, 24 * 60 * 60 * 1000);

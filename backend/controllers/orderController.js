@@ -1,10 +1,45 @@
-const mongoose = require('mongoose');
-const Order = require('../models/Order');
-const Product = require('../models/Product');
-const Party = require('../models/Party');
-const Transaction = require('../models/Transaction');
-const store = require('../utils/inMemoryStore');
+const { basePrisma } = require('../config/db');
+const {
+  isValidUuid,
+  toNumber,
+  mapRecord,
+  buildCaseInsensitiveSearch,
+  buildTenantWhere,
+} = require('../utils/prismaHelpers');
 const { round2 } = require('../utils/mathUtils');
+
+const PARTY_SUMMARY_SELECT = {
+  id: true,
+  name: true,
+  phone: true,
+  gstin: true,
+  email: true,
+  address: true,
+};
+
+const resolveActorIds = (req) => ({
+  tenant_id: isValidUuid(req.tenantId) ? String(req.tenantId).trim() : null,
+  userId: isValidUuid(req.userId) ? String(req.userId).trim() : null,
+});
+
+const parseOptionalDate = (val, fallback = new Date()) => {
+  if (!val || !String(val).trim()) return fallback;
+  const parsed = new Date(val);
+  return isNaN(parsed.getTime()) ? fallback : parsed;
+};
+
+const parseOptionalNumber = (val, fallback = 0) => {
+  if (val === undefined || val === null || String(val).trim() === '') return fallback;
+  const num = Number(val);
+  return isNaN(num) ? fallback : num;
+};
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
 
 /**
  * @desc Create new dispatch invoice & deduct stock for authenticated user
@@ -12,186 +47,231 @@ const { round2 } = require('../utils/mathUtils');
  */
 const createOrder = async (req, res) => {
   try {
-    const { partyId, orderDate, items, taxRate = 18, dispatchNotes } = req.body;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-    const userId = mongoose.Types.ObjectId.isValid(req.userId)
-      ? new mongoose.Types.ObjectId(req.userId)
-      : req.userId;
+    const {
+      partyId: rawPartyId,
+      party: rawParty,
+      orderDate,
+      items,
+      taxRate,
+      gstRate,
+      discount,
+      dispatchNotes,
+      notes,
+      paidAmount,
+    } = req.body;
 
-    if (!partyId || !items || !items.length) {
+    const resolvedPartyId = rawPartyId ?? rawParty;
+    if (!resolvedPartyId || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ success: false, message: 'Party ID and at least one order item are required' });
     }
 
-    let party = null;
-    const isValidPartyObjectId = isDbConnected && mongoose.Types.ObjectId.isValid(partyId);
-
-    if (isValidPartyObjectId) {
-      party = await Party.findOne({ _id: partyId, ...userFilter });
-    }
-    if (!party) {
-      party = store.parties.find(
-        (p) => (p._id === partyId || p._id?.toString() === partyId) && (req.isDemoAdmin || p.user === req.userId)
-      );
-    }
-
-    if (!party) {
+    if (!isValidUuid(resolvedPartyId)) {
       return res.status(404).json({ success: false, message: 'Party not found' });
     }
 
-    let subtotalAmount = 0;
-    const processedItems = [];
+    const resolvedTaxRate =
+      taxRate !== undefined && taxRate !== null && String(taxRate).trim() !== '' ? taxRate : gstRate;
+    const resolvedNotes =
+      dispatchNotes !== undefined && dispatchNotes !== null && String(dispatchNotes).trim() !== ''
+        ? dispatchNotes
+        : notes;
 
-    for (const item of items) {
-      let product = null;
-      if (isDbConnected && mongoose.Types.ObjectId.isValid(item.productId)) {
-        product = await Product.findOne({ _id: item.productId, ...userFilter });
-      }
-      if (!product) {
-        product = store.products.find(
-          (p) => (p._id === item.productId || p._id?.toString() === item.productId) && (req.isDemoAdmin || p.user === req.userId)
-        );
-      }
+    const cleanTaxRate = parseOptionalNumber(resolvedTaxRate, 18);
+    const cleanDiscount = round2(Math.max(0, parseOptionalNumber(discount, 0)));
+    if (cleanTaxRate < 0) {
+      return res.status(400).json({ success: false, message: 'Tax rate cannot be negative' });
+    }
 
-      if (!product) {
-        return res.status(404).json({ success: false, message: `Product not found: ${item.productId}` });
-      }
+    const { tenant_id, userId } = resolveActorIds(req);
+    const parsedOrderDate = parseOptionalDate(orderDate, new Date());
+    const cleanNotes = resolvedNotes ? String(resolvedNotes).trim() : '';
 
-      const reqQty = Math.round((Number(item.quantity) + Number.EPSILON) * 10000) / 10000;
-      if (reqQty <= 0) {
-        return res.status(400).json({
-          success: false,
-          message: `Quantity must be greater than 0 for item '${product.productName}'`,
-        });
-      }
-      if (product.stockQuantity < reqQty) {
-        return res.status(400).json({
-          success: false,
-          message: `Insufficient stock for product '${product.productName}'. Available: ${product.stockQuantity}, Requested: ${reqQty}`,
-        });
-      }
-
-      // Deduct stock safely with float precision
-      product.stockQuantity = Math.round((product.stockQuantity - reqQty + Number.EPSILON) * 10000) / 10000;
-      if (isDbConnected && typeof product.save === 'function') {
-        await product.save();
-      }
-
-      const itemRate = round2(Number(item.unitPrice !== undefined ? item.unitPrice : product.unitPrice) || 0);
-      const itemSubtotal = round2(reqQty * itemRate);
-      subtotalAmount = round2(subtotalAmount + itemSubtotal);
-
-      const itemBags = Number(item.bags) || 0;
-      const itemQtyPerBag = round2(Number(item.qtyPerBag) || 0);
-
-      processedItems.push({
-        product: product._id,
-        productName: product.productName,
-        bags: itemBags,
-        qtyPerBag: itemQtyPerBag,
-        quantity: reqQty,
-        unitPrice: itemRate,
-        unit: product.unit || 'Kg',
-        subtotal: itemSubtotal,
+    const newOrderData = await basePrisma.$transaction(async (tx) => {
+      const party = await tx.party.findFirst({
+        where: buildTenantWhere(req, { id: String(resolvedPartyId).trim() }),
       });
-    }
 
-    const taxAmount = round2((subtotalAmount * Number(taxRate)) / 100);
-    const totalAmount = round2(subtotalAmount + taxAmount);
-
-    const orderNumber = `INV-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-
-    const orderPayload = {
-      user: userId,
-      orderNumber,
-      party: party._id || partyId,
-      orderDate: orderDate ? new Date(orderDate) : new Date(),
-      items: processedItems,
-      subtotalAmount,
-      taxRate: Number(taxRate),
-      taxAmount,
-      totalAmount,
-      paidAmount: 0,
-      balanceDue: totalAmount,
-      paymentStatus: 'UNPAID',
-      dispatchNotes: dispatchNotes || '',
-    };
-
-    let newOrderData = null;
-
-    if (isValidPartyObjectId) {
-      try {
-        const newOrder = new Order(orderPayload);
-        await newOrder.save();
-        newOrderData = newOrder.toObject();
-      } catch (orderErr) {
-        console.warn('[Order DB Save Fallback]:', orderErr.message);
+      if (!party) {
+        throw new HttpError(404, 'Party not found');
       }
-    }
 
-    if (!newOrderData) {
-      newOrderData = {
-        _id: `ord_${Date.now()}`,
-        ...orderPayload,
-        createdAt: new Date(),
-      };
-    }
+      let subtotalAmount = 0;
+      const processedItems = [];
 
-    store.orders.unshift(newOrderData);
+      for (const item of items) {
+        const itemProductId = item?.productId ?? item?.product;
+        if (!itemProductId || !isValidUuid(itemProductId)) {
+          throw new HttpError(404, `Product not found: ${itemProductId}`);
+        }
 
-    // Update Party Current Outstanding Balance
-    party.currentBalance = round2((party.currentBalance || 0) + totalAmount);
-    if (isDbConnected && typeof party.save === 'function') {
-      await party.save();
-    }
+        const product = await tx.product.findFirst({
+          where: buildTenantWhere(req, { id: String(itemProductId).trim() }),
+        });
 
-    // Keep store.parties synchronized
-    const memParty = store.parties.find((p) => p._id === partyId || p._id?.toString() === partyId);
-    if (memParty) {
-      memParty.currentBalance = round2(party.currentBalance);
-    }
+        if (!product) {
+          throw new HttpError(404, `Product not found: ${itemProductId}`);
+        }
 
-    // Record in Bahi-Khata ledger as INVOICE transaction
-    try {
+        const rawItemQty =
+          item?.quantity !== undefined && item?.quantity !== null && String(item.quantity).trim() !== ''
+            ? item.quantity
+            : item?.qty;
+        const reqQty = Math.round((Number(rawItemQty) + Number.EPSILON) * 10000) / 10000;
+        if (isNaN(reqQty) || reqQty <= 0) {
+          throw new HttpError(400, `Quantity must be greater than 0 for item '${product.productName}'`);
+        }
+
+        // Conditional atomic stock decrement prevents negative stock under concurrent requests
+        const stockUpdate = await tx.product.updateMany({
+          where: buildTenantWhere(req, {
+            id: product.id,
+            stockQuantity: { gte: reqQty },
+          }),
+          data: {
+            stockQuantity: { decrement: reqQty },
+          },
+        });
+
+        if (stockUpdate.count === 0) {
+          const latestProduct = await tx.product.findFirst({
+            where: buildTenantWhere(req, { id: product.id }),
+          });
+          const latestStock = latestProduct ? toNumber(latestProduct.stockQuantity) : 0;
+          throw new HttpError(
+            400,
+            `Insufficient stock for product '${product.productName}'. Available: ${latestStock}, Requested: ${reqQty}`
+          );
+        }
+
+        const rawUnitPrice =
+          item?.unitPrice !== undefined && item?.unitPrice !== null && String(item.unitPrice).trim() !== ''
+            ? item.unitPrice
+            : item?.rate !== undefined && item?.rate !== null && String(item.rate).trim() !== ''
+            ? item.rate
+            : toNumber(product.unitPrice);
+        const itemRate = round2(Number(rawUnitPrice) || 0);
+        const itemSubtotal = round2(reqQty * itemRate);
+        subtotalAmount = round2(subtotalAmount + itemSubtotal);
+
+        const itemBags = parseOptionalNumber(item?.bags, 0);
+        const itemQtyPerBag = round2(parseOptionalNumber(item?.qtyPerBag, 0));
+
+        processedItems.push({
+          productId: product.id,
+          productName: product.productName,
+          bags: itemBags,
+          qtyPerBag: itemQtyPerBag,
+          quantity: reqQty,
+          unitPrice: itemRate,
+          unit: product.unit || 'Kg',
+          subtotal: itemSubtotal,
+        });
+      }
+
+      const taxableAmount = round2(Math.max(subtotalAmount - cleanDiscount, 0));
+      const taxAmount = round2((taxableAmount * cleanTaxRate) / 100);
+      const totalAmount = round2(taxableAmount + taxAmount);
+
+      const rawPaidAmount = round2(Math.max(0, parseOptionalNumber(paidAmount, 0)));
+      const cleanPaidAmount = round2(Math.min(rawPaidAmount, totalAmount));
+      const balanceDue = round2(Math.max(totalAmount - cleanPaidAmount, 0));
+      let paymentStatus = 'UNPAID';
+      if (cleanPaidAmount > 0 && balanceDue === 0) {
+        paymentStatus = 'PAID';
+      } else if (cleanPaidAmount > 0) {
+        paymentStatus = 'PARTIAL';
+      }
+
+      const orderNumber = `INV-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+
+      const createdOrder = await tx.order.create({
+        data: {
+          userId,
+          tenant_id,
+          orderNumber,
+          partyId: party.id,
+          orderDate: parsedOrderDate,
+          subtotalAmount,
+          taxRate: cleanTaxRate,
+          taxAmount,
+          totalAmount,
+          paidAmount: cleanPaidAmount,
+          balanceDue,
+          paymentStatus,
+          dispatchNotes: cleanNotes,
+          items: {
+            create: processedItems,
+          },
+        },
+        include: {
+          party: { select: PARTY_SUMMARY_SELECT },
+          items: { include: { product: true } },
+        },
+      });
+
+      // Atomically update Party Current Outstanding Balance
+      if (balanceDue > 0) {
+        await tx.party.update({
+          where: { id: party.id },
+          data: {
+            currentBalance: { increment: balanceDue },
+          },
+        });
+      }
+
+      // Record in Bahi-Khata ledger as INVOICE transaction
       const totalBags = processedItems.reduce((acc, it) => acc + (it.bags || 0), 0);
       const totalQty = round2(processedItems.reduce((acc, it) => acc + (it.quantity || 0), 0));
       const itemsDesc = processedItems.map((it) => it.productName).join(', ');
-      const autoNotes = totalBags > 0
-        ? `Invoice for order #${orderNumber} - ${itemsDesc} (${totalBags} bags, ${totalQty} kg)`
-        : `Invoice for order #${orderNumber} - ${itemsDesc} (${totalQty} kg)`;
+      const autoNotes =
+        totalBags > 0
+          ? `Invoice for order #${orderNumber} - ${itemsDesc} (${totalBags} bags, ${totalQty} kg)`
+          : `Invoice for order #${orderNumber} - ${itemsDesc} (${totalQty} kg)`;
 
-      const invoiceTxPayload = {
-        user: userId,
-        partyId: party._id || partyId,
-        date: orderPayload.orderDate,
-        type: 'INVOICE',
-        debit: round2(totalAmount),
-        credit: 0,
-        paymentMode: 'CASH',
-        referenceId: orderNumber,
-        notes: dispatchNotes || autoNotes,
-      };
+      await tx.transaction.create({
+        data: {
+          userId,
+          tenant_id,
+          partyId: party.id,
+          date: parsedOrderDate,
+          type: 'INVOICE',
+          debit: totalAmount,
+          credit: 0,
+          paymentMode: 'CASH',
+          referenceId: orderNumber,
+          notes: cleanNotes || autoNotes,
+        },
+      });
 
-      if (isDbConnected) {
-        await Transaction.create(invoiceTxPayload);
-      } else {
-        if (!Array.isArray(store.transactions)) store.transactions = [];
-        store.transactions.unshift({
-          _id: `tx_${Date.now()}`,
-          ...invoiceTxPayload,
-          createdAt: new Date(),
+      if (cleanPaidAmount > 0) {
+        await tx.transaction.create({
+          data: {
+            userId,
+            tenant_id,
+            partyId: party.id,
+            date: parsedOrderDate,
+            type: 'PAYMENT_RECEIVED',
+            debit: 0,
+            credit: cleanPaidAmount,
+            paymentMode: 'CASH',
+            referenceId: `SETTLE-${orderNumber}`,
+            notes: `Initial payment received for invoice #${orderNumber}`,
+          },
         });
       }
-    } catch (txErr) {
-      console.warn('[Transaction Save Warning]:', txErr.message);
-    }
+
+      return createdOrder;
+    });
 
     return res.status(201).json({
       success: true,
       message: 'Dispatch Order & Invoice generated successfully',
-      order: newOrderData,
+      order: mapRecord(newOrderData),
     });
   } catch (error) {
+    if (error instanceof HttpError) {
+      return res.status(error.status).json({ success: false, message: error.message });
+    }
     console.error('Error in createOrder:', error);
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -203,42 +283,61 @@ const createOrder = async (req, res) => {
  */
 const getOrders = async (req, res) => {
   try {
-    const { partyId, paymentStatus } = req.query;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
+    const { partyId, paymentStatus, status, search, startDate, endDate } = req.query || {};
+    const extra = {};
 
-    let orders = [];
-    if (isDbConnected && (!partyId || mongoose.Types.ObjectId.isValid(partyId))) {
-      const filter = { ...userFilter };
-      if (partyId) filter.party = partyId;
-      if (paymentStatus) filter.paymentStatus = paymentStatus;
-
-      orders = await Order.find(filter)
-        .populate('party', 'name phone gstin email')
-        .sort({ orderDate: -1 });
-
-      return res.json({ success: true, count: orders.length, orders });
+    if (partyId && String(partyId).trim() !== '') {
+      if (!isValidUuid(partyId)) {
+        return res.json({ success: true, count: 0, orders: [] });
+      }
+      extra.partyId = String(partyId).trim();
     }
 
-    // In-memory fallback
-    orders = store.orders.filter((o) => {
-      if (!req.isDemoAdmin && o.user !== req.userId) return false;
-      let match = true;
-      if (partyId && (o.party?._id || o.party)?.toString() !== partyId) match = false;
-      if (paymentStatus && o.paymentStatus !== paymentStatus) match = false;
-      return match;
+    const statusInput = paymentStatus !== undefined && String(paymentStatus).trim() !== '' ? paymentStatus : status;
+    if (statusInput && String(statusInput).toUpperCase() !== 'ALL' && String(statusInput).trim() !== '') {
+      const cleanStatus = String(statusInput).toUpperCase().trim();
+      if (['UNPAID', 'PARTIAL', 'PAID'].includes(cleanStatus)) {
+        extra.paymentStatus = cleanStatus;
+      }
+    }
+
+    if ((startDate && String(startDate).trim()) || (endDate && String(endDate).trim())) {
+      const dateFilter = {};
+      if (startDate && String(startDate).trim()) {
+        const s = new Date(startDate);
+        if (!isNaN(s.getTime())) dateFilter.gte = s;
+      }
+      if (endDate && String(endDate).trim()) {
+        const e = new Date(endDate);
+        if (!isNaN(e.getTime())) {
+          e.setHours(23, 59, 59, 999);
+          dateFilter.lte = e;
+        }
+      }
+      if (Object.keys(dateFilter).length > 0) {
+        extra.orderDate = dateFilter;
+      }
+    }
+
+    if (search && String(search).trim()) {
+      const q = String(search).trim();
+      extra.OR = [
+        ...buildCaseInsensitiveSearch(q, ['orderNumber', 'dispatchNotes']),
+        { party: { name: { contains: q, mode: 'insensitive' } } },
+      ];
+    }
+
+    const orders = await basePrisma.order.findMany({
+      where: buildTenantWhere(req, extra),
+      include: {
+        party: { select: PARTY_SUMMARY_SELECT },
+        items: { include: { product: true } },
+      },
+      orderBy: { orderDate: 'desc' },
     });
 
-    // Populate party in memory
-    orders = orders.map((o) => {
-      const partyObj = store.parties.find((p) => p._id === (o.party?._id || o.party));
-      return {
-        ...o,
-        party: partyObj || o.party,
-      };
-    });
-
-    return res.json({ success: true, count: orders.length, orders });
+    const mapped = mapRecord(orders);
+    return res.json({ success: true, count: mapped.length, orders: mapped });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -250,27 +349,24 @@ const getOrders = async (req, res) => {
  */
 const getOrderById = async (req, res) => {
   try {
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-    let order = null;
-
-    if (isDbConnected && mongoose.Types.ObjectId.isValid(req.params.id)) {
-      order = await Order.findOne({ _id: req.params.id, ...userFilter })
-        .populate('party')
-        .populate('items.product');
+    const { id } = req.params;
+    if (!isValidUuid(id)) {
+      return res.status(404).json({ success: false, message: 'Order invoice not found' });
     }
+
+    const order = await basePrisma.order.findFirst({
+      where: buildTenantWhere(req, { id: String(id).trim() }),
+      include: {
+        party: true,
+        items: { include: { product: true } },
+      },
+    });
 
     if (!order) {
-      order = store.orders.find(
-        (o) => o._id === req.params.id && (req.isDemoAdmin || o.user === req.userId)
-      );
-      if (order) {
-        const partyObj = store.parties.find((p) => p._id === (order.party?._id || order.party));
-        order = { ...order, party: partyObj };
-      }
+      return res.status(404).json({ success: false, message: 'Order invoice not found' });
     }
 
-    return res.json({ success: true, order });
+    return res.json({ success: true, order: mapRecord(order) });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -283,68 +379,100 @@ const getOrderById = async (req, res) => {
 const deleteOrder = async (req, res) => {
   try {
     const { id } = req.params;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-
-    let targetOrder = null;
-
-    if (isDbConnected && mongoose.Types.ObjectId.isValid(id)) {
-      targetOrder = await Order.findOne({ _id: id, ...userFilter }).populate('party');
-    }
-
-    if (!targetOrder) {
-      targetOrder = store.orders.find((o) => o._id === id && (req.isDemoAdmin || o.user === req.userId));
-    }
-
-    if (!targetOrder) {
+    if (!isValidUuid(id)) {
       return res.status(404).json({ success: false, message: 'Order invoice not found' });
     }
 
-    // Restore stock for all items
-    if (targetOrder.items && targetOrder.items.length) {
-      for (const item of targetOrder.items) {
-        const prodId = item.product?._id || item.product;
-        if (isDbConnected && mongoose.Types.ObjectId.isValid(prodId)) {
-          const product = await Product.findOne({ _id: prodId, ...userFilter });
-          if (product) {
-            product.stockQuantity = Math.round(((product.stockQuantity || 0) + (Number(item.quantity) || 0) + Number.EPSILON) * 10000) / 10000;
-            await product.save();
+    const orderNumber = await basePrisma.$transaction(async (tx) => {
+      const targetOrder = await tx.order.findFirst({
+        where: buildTenantWhere(req, { id: String(id).trim() }),
+        include: { items: true },
+      });
+
+      if (!targetOrder) {
+        throw new HttpError(404, 'Order invoice not found');
+      }
+
+      const allocCount = await tx.paymentAllocation.count({
+        where: { orderId: targetOrder.id },
+      });
+      if (allocCount > 0) {
+        throw new HttpError(
+          400,
+          'Cannot delete invoice with linked payment allocations. Reverse or delete the payment receipt first.'
+        );
+      }
+
+      // Restore stock atomically for all line items
+      if (Array.isArray(targetOrder.items) && targetOrder.items.length > 0) {
+        for (const item of targetOrder.items) {
+          if (item.productId && isValidUuid(item.productId)) {
+            const product = await tx.product.findFirst({
+              where: buildTenantWhere(req, { id: item.productId }),
+            });
+            if (product) {
+              const restoreQty = Math.round((toNumber(item.quantity) + Number.EPSILON) * 10000) / 10000;
+              if (restoreQty > 0) {
+                await tx.product.update({
+                  where: { id: product.id },
+                  data: { stockQuantity: { increment: restoreQty } },
+                });
+              }
+            }
           }
         }
-        const memProd = store.products.find((p) => (p._id === prodId || p._id?.toString() === prodId?.toString()));
-        if (memProd) {
-          memProd.stockQuantity = Math.round(((memProd.stockQuantity || 0) + (Number(item.quantity) || 0) + Number.EPSILON) * 10000) / 10000;
-        }
       }
-    }
 
-    // Revert Party Balance
-    const partyId = targetOrder.party?._id || targetOrder.party;
-    if (partyId) {
-      if (isDbConnected && mongoose.Types.ObjectId.isValid(partyId)) {
-        const party = await Party.findOne({ _id: partyId, ...userFilter });
+      // Atomically revert Party balance
+      if (targetOrder.partyId && isValidUuid(targetOrder.partyId)) {
+        const party = await tx.party.findFirst({
+          where: buildTenantWhere(req, { id: targetOrder.partyId }),
+        });
         if (party) {
-          party.currentBalance = round2((party.currentBalance || 0) - (targetOrder.totalAmount || 0));
-          await party.save();
+          const revertAmt = round2(toNumber(targetOrder.balanceDue));
+          if (revertAmt > 0) {
+            await tx.party.update({
+              where: { id: party.id },
+              data: { currentBalance: { decrement: revertAmt } },
+            });
+          }
         }
       }
-      const memParty = store.parties.find((p) => p._id === partyId || p._id?.toString() === partyId?.toString());
-      if (memParty) {
-        memParty.currentBalance = round2((memParty.currentBalance || 0) - (targetOrder.totalAmount || 0));
-      }
-    }
 
-    // Delete order
-    if (isDbConnected && mongoose.Types.ObjectId.isValid(id)) {
-      await Order.findOneAndDelete({ _id: id, ...userFilter });
-    }
-    store.orders = store.orders.filter((o) => o._id !== id);
+      // Remove matching Bahi-Khata ledger entries if present
+      await tx.transaction.deleteMany({
+        where: buildTenantWhere(req, {
+          partyId: targetOrder.partyId,
+          type: { in: ['INVOICE', 'PAYMENT_RECEIVED'] },
+          referenceId: { in: [targetOrder.orderNumber, `SETTLE-${targetOrder.orderNumber}`] },
+        }),
+      });
+
+      // Delete order (OrderItem rows cascade automatically via schema onDelete: Cascade)
+      await tx.order.delete({
+        where: { id: targetOrder.id },
+      });
+
+      return targetOrder.orderNumber;
+    });
 
     return res.json({
       success: true,
-      message: `Invoice #${targetOrder.orderNumber} successfully canceled and deleted. Stock and party balance restored.`,
+      message: `Invoice #${orderNumber} successfully canceled and deleted. Stock and party balance restored.`,
     });
   } catch (error) {
+    if (error instanceof HttpError) {
+      return res.status(error.status).json({ success: false, message: error.message });
+    }
+    if (error.code === 'P2025') {
+      return res.status(404).json({ success: false, message: 'Order invoice not found' });
+    }
+    if (error.code === 'P2003') {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot delete invoice because it is referenced by existing payment records.',
+      });
+    }
     console.error('Error in deleteOrder:', error);
     return res.status(500).json({ success: false, message: error.message });
   }
@@ -356,12 +484,8 @@ const deleteOrder = async (req, res) => {
  */
 const bulkImportOrders = async (req, res) => {
   try {
-    const { orders = [], adjustStock = false, adjustPartyBalance = true } = req.body;
-    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
-    const userFilter = req.userFilter || {};
-    const userId = mongoose.Types.ObjectId.isValid(req.userId)
-      ? new mongoose.Types.ObjectId(req.userId)
-      : req.userId;
+    const { orders = [], adjustPartyBalance = true } = req.body;
+    const { tenant_id, userId } = resolveActorIds(req);
 
     if (!Array.isArray(orders) || orders.length === 0) {
       return res.status(400).json({
@@ -378,9 +502,9 @@ const bulkImportOrders = async (req, res) => {
     for (let i = 0; i < orders.length; i++) {
       const row = orders[i];
       const rawParty = row.partyName || row.party || row.customerName || row.clientName || row.partyId;
-      const rawTotal = row.totalAmount !== undefined ? row.totalAmount : (row.amount || row.billAmount || row.subtotalAmount);
+      const rawTotal = row.totalAmount !== undefined ? row.totalAmount : row.amount || row.billAmount || row.subtotalAmount;
 
-      if (!rawParty || rawTotal === undefined || isNaN(Number(rawTotal))) {
+      if (!rawParty || rawTotal === undefined || String(rawTotal).trim() === '' || isNaN(Number(rawTotal))) {
         failedCount++;
         errors.push({
           row: i + 1,
@@ -391,7 +515,7 @@ const bulkImportOrders = async (req, res) => {
       }
 
       const totalAmount = round2(Number(rawTotal));
-      const rawPaid = row.paidAmount !== undefined ? row.paidAmount : (row.receivedAmount || row.paid || 0);
+      const rawPaid = row.paidAmount !== undefined ? row.paidAmount : row.receivedAmount || row.paid || 0;
       const paidAmount = round2(Math.min(Math.max(Number(rawPaid) || 0, 0), totalAmount));
       const balanceDue = round2(Math.max(totalAmount - paidAmount, 0));
 
@@ -402,75 +526,38 @@ const bulkImportOrders = async (req, res) => {
         paymentStatus = 'PARTIAL';
       }
 
-      const orderDate = row.orderDate || row.date || row.billDate ? new Date(row.orderDate || row.date || row.billDate) : new Date();
+      const orderDate = parseOptionalDate(row.orderDate || row.date || row.billDate, new Date());
       const rawOrderNumber = row.orderNumber || row.invoiceNumber || row.billNo || row.invoiceNo;
-      const orderNumber = rawOrderNumber && String(rawOrderNumber).trim()
-        ? String(rawOrderNumber).trim().toUpperCase()
-        : `HIST-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+      const orderNumber =
+        rawOrderNumber && String(rawOrderNumber).trim()
+          ? String(rawOrderNumber).trim().toUpperCase()
+          : `HIST-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
 
-      // Locate or auto-create Party
-      let party = null;
       const partySearchStr = String(rawParty).trim();
+      const notes = row.dispatchNotes || row.notes || 'Imported from historical register / Excel';
 
-      if (isDbConnected) {
-        if (mongoose.Types.ObjectId.isValid(partySearchStr)) {
-          party = await Party.findOne({ _id: partySearchStr, ...userFilter });
-        }
-        if (!party) {
-          party = await Party.findOne({
-            ...userFilter,
-            name: { $regex: new RegExp(`^${partySearchStr.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&')}$`, 'i') },
-          });
-        }
-        if (!party) {
-          // Auto create party if not found
-          party = new Party({
-            user: userId,
-            name: partySearchStr,
-            type: 'CUSTOMER',
-            phone: row.phone || '',
-            gstin: row.gstin || '',
-            currentBalance: 0,
-            status: 'ACTIVE',
-          });
-          await party.save();
-        }
-      } else {
-        party = store.parties.find(
-          (p) => (req.isDemoAdmin || p.user === req.userId) &&
-                 (p._id === partySearchStr || p.name?.toLowerCase() === partySearchStr.toLowerCase())
-        );
-        if (!party) {
-          party = {
-            _id: `p_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-            user: userId,
-            name: partySearchStr,
-            type: 'CUSTOMER',
-            phone: row.phone || '',
-            gstin: row.gstin || '',
-            currentBalance: 0,
-            status: 'ACTIVE',
-            createdAt: new Date(),
-          };
-          store.parties.push(party);
-        }
-      }
-
-      // Line Items
-      let items = [];
+      let itemsData = [];
       if (Array.isArray(row.items) && row.items.length > 0) {
-        items = row.items.map((it) => ({
-          productName: it.productName || it.name || 'Goods Item',
-          quantity: Number(it.quantity) || 1,
-          unitPrice: round2(Number(it.unitPrice || it.rate || totalAmount)),
-          unit: it.unit || 'Pieces',
-          subtotal: round2(Number(it.subtotal || (Number(it.quantity || 1) * Number(it.unitPrice || totalAmount)))),
-        }));
+        itemsData = row.items.map((it) => {
+          const q = Number(it.quantity) || 1;
+          const up = round2(Number(it.unitPrice || it.rate || totalAmount));
+          return {
+            productName: it.productName || it.name || 'Goods Item',
+            bags: parseOptionalNumber(it.bags, 0),
+            qtyPerBag: round2(parseOptionalNumber(it.qtyPerBag, 0)),
+            quantity: q,
+            unitPrice: up,
+            unit: it.unit || 'Pieces',
+            subtotal: round2(Number(it.subtotal || q * up)),
+          };
+        });
       } else {
         const itemDesc = row.itemDescription || row.productName || row.description || 'Historical Dispatch Bill';
-        items = [
+        itemsData = [
           {
             productName: String(itemDesc).trim(),
+            bags: 0,
+            qtyPerBag: 0,
             quantity: Number(row.quantity) || 1,
             unitPrice: totalAmount,
             unit: row.unit || 'Pieces',
@@ -479,108 +566,103 @@ const bulkImportOrders = async (req, res) => {
         ];
       }
 
-      const orderPayload = {
-        user: userId,
-        orderNumber,
-        party: party._id || party.id,
-        orderDate,
-        items,
-        subtotalAmount: totalAmount,
-        taxRate: Number(row.taxRate) || 0,
-        taxAmount: round2(Number(row.taxAmount) || 0),
-        totalAmount,
-        paidAmount,
-        balanceDue,
-        paymentStatus,
-        dispatchNotes: row.dispatchNotes || row.notes || 'Imported from historical register / Excel',
-      };
-
-      let newOrderData = null;
-
-      if (isDbConnected) {
-        try {
-          const newOrder = new Order(orderPayload);
-          await newOrder.save();
-          newOrderData = newOrder.toObject();
-        } catch (dbErr) {
-          console.warn('[Historical Order Save DB Fallback]:', dbErr.message);
+      const createdOrder = await basePrisma.$transaction(async (tx) => {
+        let party = null;
+        if (isValidUuid(partySearchStr)) {
+          party = await tx.party.findFirst({
+            where: buildTenantWhere(req, { id: partySearchStr }),
+          });
         }
-      }
-
-      if (!newOrderData) {
-        newOrderData = {
-          _id: `ord_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-          ...orderPayload,
-          createdAt: orderDate,
-        };
-      }
-
-      store.orders.unshift(newOrderData);
-
-      // Optionally adjust party balance
-      if (adjustPartyBalance && balanceDue > 0) {
-        party.currentBalance = round2((party.currentBalance || 0) + balanceDue);
-        if (isDbConnected && typeof party.save === 'function') {
-          await party.save();
+        if (!party) {
+          party = await tx.party.findFirst({
+            where: buildTenantWhere(req, {
+              name: { equals: partySearchStr, mode: 'insensitive' },
+            }),
+          });
         }
-        const memParty = store.parties.find((p) => p._id?.toString() === (party._id || party.id)?.toString());
-        if (memParty) {
-          memParty.currentBalance = round2(party.currentBalance);
-        }
-      }
-
-      // Record in Bahi-Khata ledger
-      try {
-        const histInvoiceTx = {
-          user: userId,
-          partyId: party._id || party.id,
-          date: orderDate,
-          type: 'INVOICE',
-          debit: totalAmount,
-          credit: 0,
-          paymentMode: 'CASH',
-          referenceId: orderNumber,
-          notes: orderPayload.dispatchNotes || `Historical Invoice #${orderNumber}`,
-        };
-        if (isDbConnected) {
-          await Transaction.create(histInvoiceTx);
-        } else {
-          if (!Array.isArray(store.transactions)) store.transactions = [];
-          store.transactions.unshift({
-            _id: `tx_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-            ...histInvoiceTx,
-            createdAt: orderDate,
+        if (!party) {
+          party = await tx.party.create({
+            data: {
+              userId,
+              tenant_id,
+              name: partySearchStr,
+              type: 'CUSTOMER',
+              phone: row.phone ? String(row.phone).trim() : '',
+              gstin: row.gstin ? String(row.gstin).trim().toUpperCase() : '',
+              currentBalance: 0,
+              status: 'ACTIVE',
+            },
           });
         }
 
-        // If part of the bill was already paid historically, record payment received
-        if (paidAmount > 0) {
-          const histPayTx = {
-            user: userId,
-            partyId: party._id || party.id,
-            date: orderDate,
-            type: 'PAYMENT_RECEIVED',
-            debit: 0,
-            credit: paidAmount,
-            paymentMode: 'CASH',
-            referenceId: `SETTLE-${orderNumber}`,
-            notes: `Old payment received against #${orderNumber}`,
-          };
-          if (isDbConnected) {
-            await Transaction.create(histPayTx);
-          } else {
-            store.transactions.unshift({
-              _id: `tx_p_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-              ...histPayTx,
-              createdAt: orderDate,
-            });
-          }
-        }
-      } catch (txErr) {
-        console.warn('[Historical Order Ledger Warning]:', txErr.message);
-      }
+        const newOrder = await tx.order.create({
+          data: {
+            userId,
+            tenant_id,
+            orderNumber,
+            partyId: party.id,
+            orderDate,
+            subtotalAmount: totalAmount,
+            taxRate: parseOptionalNumber(row.taxRate, 0),
+            taxAmount: round2(parseOptionalNumber(row.taxAmount, 0)),
+            totalAmount,
+            paidAmount,
+            balanceDue,
+            paymentStatus,
+            dispatchNotes: notes,
+            items: {
+              create: itemsData,
+            },
+          },
+          include: {
+            party: { select: PARTY_SUMMARY_SELECT },
+            items: true,
+          },
+        });
 
-      processedOrders.push(newOrderData);
+        if (adjustPartyBalance && balanceDue > 0) {
+          await tx.party.update({
+            where: { id: party.id },
+            data: { currentBalance: { increment: balanceDue } },
+          });
+        }
+
+        await tx.transaction.create({
+          data: {
+            userId,
+            tenant_id,
+            partyId: party.id,
+            date: orderDate,
+            type: 'INVOICE',
+            debit: totalAmount,
+            credit: 0,
+            paymentMode: 'CASH',
+            referenceId: orderNumber,
+            notes: notes || `Historical Invoice #${orderNumber}`,
+          },
+        });
+
+        if (paidAmount > 0) {
+          await tx.transaction.create({
+            data: {
+              userId,
+              tenant_id,
+              partyId: party.id,
+              date: orderDate,
+              type: 'PAYMENT_RECEIVED',
+              debit: 0,
+              credit: paidAmount,
+              paymentMode: 'CASH',
+              referenceId: `SETTLE-${orderNumber}`,
+              notes: `Old payment received against #${orderNumber}`,
+            },
+          });
+        }
+
+        return newOrder;
+      });
+
+      processedOrders.push(mapRecord(createdOrder));
       createdCount++;
     }
 
