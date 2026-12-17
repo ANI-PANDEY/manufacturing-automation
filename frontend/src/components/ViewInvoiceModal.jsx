@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Printer, Download, FileText, FileSpreadsheet, CheckCircle2, Clock, AlertCircle, Building2, User, Truck, Tag, Trash2, Send, QrCode, Copy, Check } from 'lucide-react';
+import { X, Printer, Download, FileText, FileSpreadsheet, Trash2, Send, Copy, Check } from 'lucide-react';
 import { formatCurrency, exportInvoiceToPDF, exportInvoiceToExcel, shareInvoiceOnWhatsApp, getUPIQRCodeImageURL } from '../utils/exportUtils';
 import { useAuth } from '../context/AuthContext';
 import { useIndustry } from '../context/IndustryContext';
@@ -11,8 +11,32 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
 
   if (!isOpen || !order) return null;
 
-  const currentCompanyName = user?.companyName || 'Manufacturing ERP Enterprise';
+  const currentCompanyName = user?.companyName || 'Sahajo Enterprise';
   const currentUpiId = user?.upiId || 'enterprise@upi';
+  const companyAddress = user?.address || 'Industrial Area, Manufacturing Division';
+  const companyGstin = user?.gstin || 'N/A';
+
+  const items = order.items || [];
+  const taxRate = Number(order.taxRate ?? 18);
+  const halfTaxRate = Math.round((taxRate / 2) * 100) / 100;
+
+  const totalBags = items.reduce((s, it) => s + (Number(it.bags) || 0), 0);
+  const totalQty = Math.round((items.reduce((s, it) => s + (Number(it.quantity) || 0), 0) + Number.EPSILON) * 100) / 100;
+  const computedSubtotal = items.reduce(
+    (s, it) => s + (Number(it.subtotal) || (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0)),
+    0
+  );
+  const subtotalAmount = Number(order.subtotalAmount ?? computedSubtotal);
+  const taxAmount = Number(order.taxAmount ?? Math.round(subtotalAmount * (taxRate / 100) * 100) / 100);
+  const cgstTotal = Math.round((taxAmount / 2) * 100) / 100;
+  const sgstTotal = Math.round((taxAmount - cgstTotal) * 100) / 100;
+  const totalAmount = Number(order.totalAmount ?? subtotalAmount + taxAmount);
+  const paidAmount = Number(order.paidAmount || 0);
+  const balanceDue = Number(order.balanceDue ?? Math.max(0, totalAmount - paidAmount));
+
+  const invoiceDate = order.orderDate
+    ? new Date(order.orderDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    : '-';
 
   const handlePrint = () => {
     window.print();
@@ -34,13 +58,6 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(currentUpiId);
-      } else {
-        const textarea = document.createElement('textarea');
-        textarea.value = currentUpiId;
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
       }
       setCopiedUpi(true);
       setTimeout(() => setCopiedUpi(false), 2000);
@@ -49,317 +66,303 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
     }
   };
 
-  const qrImageUrl = getUPIQRCodeImageURL(currentUpiId, currentCompanyName, order.balanceDue, 180);
+  const qrImageUrl = getUPIQRCodeImageURL(currentUpiId, currentCompanyName, balanceDue, 140);
+  const partyPhone = order.party?.phone ? `+91 ${order.party.phone.replace(/\D/g, '').slice(-10)}` : 'N/A';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn font-sans print:static print:p-0 print:bg-white print:backdrop-blur-none">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 w-full max-w-3xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] text-slate-800 dark:text-slate-100 print:max-h-none print:overflow-visible print:w-full print:max-w-none print:border-none print:shadow-none print:rounded-none print:bg-white print:text-slate-900">
-        
-        {/* Top Header Controls Bar */}
-        <div className="p-4 sm:p-5 border-b border-sky-500/20 bg-gradient-to-r from-slate-900 via-sky-950/50 to-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden">
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-2xl bg-sky-500/20 border border-sky-500/30 flex items-center justify-center font-black text-sky-400 shrink-0">
-              <FileText className="w-5 h-5 text-sky-400" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn font-sans print:static print:p-0 print:bg-white print:backdrop-blur-none">
+      <div className="bg-white border border-slate-300 w-full max-w-5xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-slate-900 print:max-h-none print:overflow-visible print:w-full print:max-w-none print:border-none print:shadow-none print:rounded-none">
+
+        {/* Top Modal Action Bar (Hidden on Print) */}
+        <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <div className="flex items-center space-x-2.5">
+            <div className="w-8 h-8 rounded-xl bg-sky-500/20 border border-sky-500/30 flex items-center justify-center text-sky-300">
+              <FileText className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-extrabold text-base text-white flex items-center gap-2 flex-wrap">
-                <span>Tax Invoice Bill Details</span>
-                <span className="text-[10px] bg-sky-500/20 text-sky-300 font-mono px-2.5 py-0.5 rounded-full border border-sky-500/30">
+              <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
+                <span>Tax Invoice Preview</span>
+                <span className="text-[10px] bg-sky-500/20 text-sky-300 font-mono px-2 py-0.5 rounded-full border border-sky-500/30">
                   {order.orderNumber}
                 </span>
               </h3>
-              <p className="text-xs text-slate-300">B2B Goods Dispatch Invoice & Billing Breakdown</p>
+              <p className="text-[11px] text-slate-300">Detailed Manufacturing Tax Invoice</p>
             </div>
           </div>
 
-          <div className="flex items-center space-x-1.5 sm:space-x-2 flex-wrap justify-end">
+          <div className="flex items-center space-x-2 flex-wrap">
             <button
               onClick={handleWhatsAppShare}
-              title="Share Invoice on WhatsApp"
-              className="inline-flex items-center space-x-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold px-3 py-2 rounded-xl shadow-md shadow-emerald-600/25 transition"
+              className="inline-flex items-center space-x-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition cursor-pointer"
             >
-              <Send className="w-3.5 h-3.5 text-white" />
+              <Send className="w-3.5 h-3.5" />
               <span>WhatsApp</span>
             </button>
-
             {onDeleteOrder && (
               <button
                 onClick={() => onDeleteOrder(order)}
-                title="Remove / Delete this Invoice Bill"
-                className="inline-flex items-center space-x-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-extrabold px-2.5 py-2 rounded-xl border border-rose-500/30 transition"
+                className="inline-flex items-center space-x-1 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-bold px-2.5 py-1.5 rounded-xl border border-rose-500/30 transition cursor-pointer"
               >
-                <Trash2 className="w-4 h-4 text-rose-400" />
+                <Trash2 className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Delete</span>
               </button>
             )}
-
-            <button
-              onClick={handlePrint}
-              title="Print Tax Invoice Bill"
-              className="inline-flex items-center space-x-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold px-2.5 py-2 rounded-xl border border-slate-700 transition"
-            >
-              <Printer className="w-4 h-4 text-white" />
-              <span className="hidden sm:inline">Print</span>
-            </button>
-
             <button
               onClick={handleDownloadPDF}
-              title="Download PDF Bill"
-              className="inline-flex items-center space-x-1.5 bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white text-xs font-extrabold px-3 py-2 rounded-xl shadow-lg shadow-indigo-600/30 transition transform active:scale-95"
+              className="inline-flex items-center space-x-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition cursor-pointer"
             >
-              <Download className="w-4 h-4" />
+              <Download className="w-3.5 h-3.5" />
               <span>PDF</span>
             </button>
-
             <button
               onClick={handleDownloadExcel}
-              title="Download Excel Invoice (.xlsx)"
-              className="inline-flex items-center space-x-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold px-3 py-2 rounded-xl shadow-md shadow-emerald-600/25 transition transform active:scale-95"
+              className="inline-flex items-center space-x-1.5 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition cursor-pointer"
             >
-              <FileSpreadsheet className="w-4 h-4" />
+              <FileSpreadsheet className="w-3.5 h-3.5" />
               <span>Excel</span>
             </button>
-
+            <button
+              onClick={handlePrint}
+              className="inline-flex items-center space-x-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold px-3 py-1.5 rounded-xl transition cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print</span>
+            </button>
             <button
               onClick={onClose}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition border border-slate-700"
+              className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Invoice Printable Document Body */}
-        <div id="printable-invoice" className="p-6 sm:p-8 overflow-y-auto custom-scrollbar space-y-6 bg-slate-50 dark:bg-slate-950 print:p-0 print:bg-white print:text-slate-900 print:overflow-visible print:space-y-4">
-          
-          {/* Company Brand & Bill Reference Header */}
-          <div className="flex flex-col sm:flex-row print:flex-row sm:items-center print:items-center justify-between gap-4 p-5 print:p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm print:shadow-none print:bg-white print:border-slate-300">
-            <div className="space-y-1">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-800">
-                OFFICIAL B2B TAX INVOICE
-              </span>
-              <h2 className="text-xl font-black text-slate-900 dark:text-white">{currentCompanyName}</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">Industry: {activePreset.name}</p>
-            </div>
+        {/* Detailed Printable Tax Invoice Document */}
+        <div id="printable-invoice" className="p-4 sm:p-6 overflow-y-auto bg-white text-slate-900 space-y-3 print:p-0 print:overflow-visible print:space-y-2.5">
 
-            <div className="text-left sm:text-right print:text-right space-y-1">
-              <span
-                className={`inline-flex items-center space-x-1 text-xs font-extrabold px-3 py-1 rounded-full border ${
-                  order.paymentStatus === 'PAID'
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-                    : order.paymentStatus === 'PARTIAL'
-                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
-                    : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                }`}
-              >
-                {order.paymentStatus === 'PAID' && <CheckCircle2 className="w-3.5 h-3.5" />}
-                {order.paymentStatus === 'PARTIAL' && <Clock className="w-3.5 h-3.5" />}
-                {order.paymentStatus === 'UNPAID' && <AlertCircle className="w-3.5 h-3.5" />}
-                <span>PAYMENT {order.paymentStatus}</span>
-              </span>
-              <p className="text-xs font-mono font-bold text-slate-700 dark:text-slate-300">
-                Invoice #: <span className="text-sky-600 dark:text-sky-400 font-black">{order.orderNumber}</span>
-              </p>
-              <p className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                Invoice Date: {new Date(order.orderDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-              </p>
+          {/* 1. Header Banner: Slate-Blue + Amber Accent */}
+          <div className="flex items-stretch rounded-t-lg overflow-hidden border border-slate-300">
+            <div className="flex-1 bg-[#486880] text-white px-4 py-2.5 flex items-center justify-between">
+              <div>
+                <h2 className="text-sm sm:text-base font-black tracking-wide uppercase">
+                  TAX INVOICE - {activePreset?.name?.toUpperCase() || 'MANUFACTURING DIVISION'}
+                </h2>
+                <p className="text-[10px] text-slate-200 font-medium">
+                  {currentCompanyName} • Invoice #{order.orderNumber}
+                </p>
+              </div>
+              <div className="text-right text-[11px] font-mono">
+                <div className="font-bold">Date: {invoiceDate}</div>
+                <div className="text-[10px] uppercase font-extrabold text-amber-300">
+                  Status: {order.paymentStatus || 'UNPAID'}
+                </div>
+              </div>
+            </div>
+            <div className="w-12 sm:w-20 bg-[#ebb052] shrink-0" />
+          </div>
+
+          {/* 2. 4-Column Party & Dispatch Details Grid */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 print:grid-cols-4 border border-slate-300 divide-y lg:divide-y-0 lg:divide-x print:divide-y-0 print:divide-x divide-slate-300 text-[11px] bg-white">
+            <div className="p-2.5 space-y-0.5">
+              <p className="font-extrabold text-slate-900">Plant Unit / Invoice Ref:</p>
+              <p className="font-semibold text-slate-800">{currentCompanyName}</p>
+              <p className="text-slate-600 font-mono">Inv No: {order.orderNumber}</p>
+              <p className="text-slate-600 font-mono">Date: {invoiceDate}</p>
+            </div>
+            <div className="p-2.5 space-y-0.5">
+              <p className="font-extrabold text-slate-900">Dispatch From:</p>
+              <p className="font-semibold text-slate-800">{currentCompanyName}</p>
+              <p className="text-slate-600 leading-snug">{companyAddress}</p>
+              <p className="text-slate-600 font-mono">GSTIN: {companyGstin}</p>
+            </div>
+            <div className="p-2.5 space-y-0.5">
+              <p className="font-extrabold text-slate-900">Consignee (Ship To):</p>
+              <p className="font-semibold text-slate-800">{order.party?.name || 'N/A'}</p>
+              <p className="text-slate-600 leading-snug">{order.party?.address || 'N/A'}</p>
+              <p className="text-slate-600 font-mono">GSTIN: {order.party?.gstin || 'N/A'}</p>
+            </div>
+            <div className="p-2.5 space-y-0.5">
+              <p className="font-extrabold text-slate-900">Buyer (Bill To):</p>
+              <p className="font-semibold text-slate-800">{order.party?.name || 'N/A'}</p>
+              <p className="text-slate-600 font-mono">Phone: {partyPhone}</p>
+              <p className="text-slate-600 font-mono">GSTIN: {order.party?.gstin || 'N/A'}</p>
             </div>
           </div>
 
-          {/* Customer / Party Billed Info Box */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-4 text-xs">
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-1.5 shadow-sm">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
-                <Building2 className="w-3.5 h-3.5 text-indigo-500" /> Billed Enterprise / Issuer
-              </span>
-              <p className="font-extrabold text-sm text-slate-900 dark:text-slate-100">{currentCompanyName}</p>
-              <p className="text-slate-500 dark:text-slate-400 font-mono">System ERP Issued Bill</p>
+          {/* 3. Amber Logistics Strip */}
+          <div className="border border-slate-300 overflow-hidden">
+            <div className="grid grid-cols-5 bg-[#ebb052] text-slate-900 font-extrabold text-[10px] sm:text-[11px] divide-x divide-amber-600/30">
+              <div className="px-2.5 py-1.5">Transporter Name</div>
+              <div className="px-2.5 py-1.5">LR No</div>
+              <div className="px-2.5 py-1.5">Lorry / Vehicle No</div>
+              <div className="px-2.5 py-1.5">LR Date</div>
+              <div className="px-2.5 py-1.5">Delivery Note</div>
             </div>
-
-            <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-1.5 shadow-sm">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
-                <User className="w-3.5 h-3.5 text-sky-500" /> Billed Customer / Party Details
-              </span>
-              <p className="font-extrabold text-sm text-slate-900 dark:text-slate-100">{order.party?.name || 'N/A'}</p>
-              <p className="text-indigo-600 dark:text-indigo-400 font-mono font-bold">GSTIN: {order.party?.gstin || 'N/A'}</p>
-              <p className="text-slate-600 dark:text-slate-400 font-mono">
-                Phone: <span className="font-bold text-slate-900 dark:text-white">{order.party?.phone ? `+91 ${order.party.phone.replace(/\D/g, '').slice(-10)}` : 'N/A'}</span>
-              </p>
-              <p className="text-slate-600 dark:text-slate-400 truncate">Address: {order.party?.address || 'N/A'}</p>
+            <div className="grid grid-cols-5 bg-white text-slate-800 text-[10px] sm:text-[11px] font-mono divide-x divide-slate-200 border-t border-slate-300">
+              <div className="px-2.5 py-1.5 truncate">{order.transporterName || 'Self / Direct'}</div>
+              <div className="px-2.5 py-1.5 truncate">{order.lrNumber || order.orderNumber || '-'}</div>
+              <div className="px-2.5 py-1.5 truncate">{order.vehicleNumber || order.lorryNumber || 'As Dispatched'}</div>
+              <div className="px-2.5 py-1.5 truncate">{invoiceDate}</div>
+              <div className="px-2.5 py-1.5 truncate font-sans">{order.dispatchNotes || 'Standard Dispatch'}</div>
             </div>
           </div>
 
-          {/* Itemized Goods Breakdown Table */}
-          <div className="space-y-2">
-            <h4 className="text-xs font-extrabold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-              <Tag className="w-4 h-4 text-indigo-500" />
-              <span>Bill Items & Goods Summary</span>
-            </h4>
-
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-extrabold border-b border-slate-200 dark:border-slate-800">
-                    <th className="py-3 px-3">#</th>
-                    <th className="py-3 px-3">Item / Product Name</th>
-                    <th className="py-3 px-3 text-center">Bags / Pcs (बोरी)</th>
-                    <th className="py-3 px-3 text-center">Qty / Bag</th>
-                    <th className="py-3 px-3 text-center">Total Wt / Qty</th>
-                    <th className="py-3 px-3 text-right">Unit Rate (₹)</th>
-                    <th className="py-3 px-3 text-right">Subtotal (₹)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200 font-medium">
-                  {(order.items || []).map((item, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition">
-                      <td className="py-3 px-3 font-mono text-slate-400">{idx + 1}</td>
-                      <td className="py-3 px-3 font-bold text-slate-900 dark:text-white">
+          {/* 4. Detailed Itemized Table */}
+          <div className="overflow-x-auto border border-slate-300">
+            <table className="w-full border-collapse text-[10px] sm:text-[11px]">
+              <thead>
+                <tr className="bg-[#486880] text-white font-bold">
+                  <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-center w-9">S.No</th>
+                  <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-left">Item Code</th>
+                  <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-left">Product Description</th>
+                  <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-center">Bags / Batch</th>
+                  <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-right">Net Wt / Qty</th>
+                  <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-right">Qty / Bag</th>
+                  <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-center">Unit</th>
+                  <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-right">Base Rate (₹)</th>
+                  <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-right">Taxable Amt</th>
+                  <th colSpan={2} className="py-1 px-2 border border-slate-400/50 text-center">GST ({taxRate}%)</th>
+                  <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-right">Total (₹)</th>
+                </tr>
+                <tr className="bg-[#486880] text-white font-bold">
+                  <th className="py-1 px-1.5 border border-slate-400/50 text-right">CGST {halfTaxRate}%</th>
+                  <th className="py-1 px-1.5 border border-slate-400/50 text-right">SGST {halfTaxRate}%</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item, idx) => {
+                  const rowTaxable = Number(item.subtotal) || (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+                  const rowCgst = Math.round(rowTaxable * (halfTaxRate / 100) * 100) / 100;
+                  const rowSgst = Math.round(rowTaxable * (halfTaxRate / 100) * 100) / 100;
+                  const rowTotal = Math.round((rowTaxable + rowCgst + rowSgst) * 100) / 100;
+                  const itemCode = item.sku || item.itemCode || `ITM-${String(idx + 1).padStart(4, '0')}`;
+                  return (
+                    <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                      <td className="py-1.5 px-2 border border-slate-300 text-center font-mono">{idx + 1}</td>
+                      <td className="py-1.5 px-2 border border-slate-300 font-mono text-slate-700">{itemCode}</td>
+                      <td className="py-1.5 px-2 border border-slate-300 font-bold text-slate-900">
                         {item.productName || item.product?.productName || 'Goods Item'}
                       </td>
-                      <td className="py-3 px-3 text-center font-mono font-semibold text-slate-800 dark:text-slate-200">
-                        {item.bags > 0 ? `${item.bags} Bags` : '-'}
+                      <td className="py-1.5 px-2 border border-slate-300 text-center font-mono">
+                        {item.bags > 0 ? `${item.bags} Bags` : item.batchNo || '-'}
                       </td>
-                      <td className="py-3 px-3 text-center font-mono text-slate-600 dark:text-slate-300">
-                        {item.qtyPerBag > 0 ? `${item.qtyPerBag} kg` : '-'}
+                      <td className="py-1.5 px-2 border border-slate-300 text-right font-mono font-bold">
+                        {Number(item.quantity || 0).toFixed(2)}
                       </td>
-                      <td className="py-3 px-3 text-center font-mono font-bold text-slate-900 dark:text-white">
-                        {item.quantity} <span className="text-xs font-normal text-slate-500 dark:text-slate-400">{item.unit || 'Kg'}</span>
+                      <td className="py-1.5 px-2 border border-slate-300 text-right font-mono">
+                        {item.qtyPerBag > 0 ? Number(item.qtyPerBag).toFixed(2) : '-'}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono text-slate-700 dark:text-slate-300">
+                      <td className="py-1.5 px-2 border border-slate-300 text-center uppercase">
+                        {item.unit || 'Kg'}
+                      </td>
+                      <td className="py-1.5 px-2 border border-slate-300 text-right font-mono">
                         {formatCurrency(item.unitPrice)}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono font-black text-slate-900 dark:text-white">
-                        {formatCurrency(item.subtotal || item.quantity * item.unitPrice)}
+                      <td className="py-1.5 px-2 border border-slate-300 text-right font-mono">
+                        {formatCurrency(rowTaxable)}
+                      </td>
+                      <td className="py-1.5 px-1.5 border border-slate-300 text-right font-mono">
+                        {formatCurrency(rowCgst)}
+                      </td>
+                      <td className="py-1.5 px-1.5 border border-slate-300 text-right font-mono">
+                        {formatCurrency(rowSgst)}
+                      </td>
+                      <td className="py-1.5 px-2 border border-slate-300 text-right font-mono font-black">
+                        {formatCurrency(rowTotal)}
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-                {(order.items || []).some(it => it.bags > 0) && (
-                  <tfoot className="bg-slate-50 dark:bg-slate-800/60 font-bold border-t border-slate-200 dark:border-slate-800 text-xs">
-                    <tr>
-                      <td colSpan={2} className="py-2.5 px-3 text-slate-700 dark:text-slate-300">Total Dispatch:</td>
-                      <td className="py-2.5 px-3 text-center font-mono text-sky-600 dark:text-sky-400 font-extrabold">
-                        {(order.items || []).reduce((s, it) => s + (Number(it.bags) || 0), 0)} Bags
-                      </td>
-                      <td className="py-2.5 px-3 text-center text-slate-400">-</td>
-                      <td className="py-2.5 px-3 text-center font-mono text-indigo-600 dark:text-indigo-400 font-extrabold">
-                        {Math.round(((order.items || []).reduce((s, it) => s + (Number(it.quantity) || 0), 0) + Number.EPSILON) * 100) / 100} Kg
-                      </td>
-                      <td colSpan={2} className="py-2.5 px-3 text-right font-mono text-slate-900 dark:text-white">
-                        {formatCurrency(order.subtotalAmount || (order.items || []).reduce((s, it) => s + (Number(it.subtotal) || 0), 0))}
-                      </td>
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
-            </div>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="bg-slate-100 font-extrabold text-slate-900">
+                  <td colSpan={3} className="py-1.5 px-2 border border-slate-300 text-right uppercase">Total</td>
+                  <td className="py-1.5 px-2 border border-slate-300 text-center font-mono">
+                    {totalBags > 0 ? `${totalBags} Bags` : '-'}
+                  </td>
+                  <td className="py-1.5 px-2 border border-slate-300 text-right font-mono">{totalQty.toFixed(2)}</td>
+                  <td colSpan={3} className="py-1.5 px-2 border border-slate-300 text-right font-mono">
+                    Taxable / Subtotal:
+                  </td>
+                  <td className="py-1.5 px-2 border border-slate-300 text-right font-mono">{formatCurrency(subtotalAmount)}</td>
+                  <td className="py-1.5 px-1.5 border border-slate-300 text-right font-mono">{formatCurrency(cgstTotal)}</td>
+                  <td className="py-1.5 px-1.5 border border-slate-300 text-right font-mono">{formatCurrency(sgstTotal)}</td>
+                  <td className="py-1.5 px-2 border border-slate-300 text-right font-mono font-black text-slate-950">
+                    {formatCurrency(totalAmount)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
           </div>
 
-          {/* Dynamic UPI Payment QR Code Card */}
-          {order.balanceDue > 0 && (
-            <div className="p-5 rounded-3xl bg-gradient-to-r from-indigo-50/80 via-white to-purple-50/80 dark:from-slate-900 dark:via-indigo-950/20 dark:to-slate-900 border border-indigo-200 dark:border-indigo-800/50 flex flex-col sm:flex-row items-center justify-between gap-5 shadow-sm break-inside-avoid print:bg-white print:border-slate-300 print:shadow-none print:rounded-xl print:p-3">
-              <div className="flex items-center space-x-4">
-                <div className="bg-white p-2.5 rounded-2xl shadow-md shrink-0 border border-slate-200 print:shadow-none">
-                  <img
-                    src={qrImageUrl}
-                    alt="UPI Payment QR Code"
-                    className="w-28 h-28 object-contain print:w-20 print:h-20"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 bg-indigo-100 dark:bg-indigo-950 px-2.5 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-800 inline-flex items-center gap-1 print:bg-slate-100 print:text-slate-800 print:border-slate-300">
-                    <QrCode className="w-3 h-3 text-indigo-500" /> SCAN TO PAY VIA UPI
-                  </span>
-                  <h4 className="text-sm font-black text-slate-900 dark:text-white print:text-slate-900">Instant UPI Payment QR</h4>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 print:text-slate-700">
-                    Scan using GPay, PhonePe, Paytm, or BHIM to pay <strong className="text-emerald-600 dark:text-emerald-400 font-mono print:text-slate-900">₹{order.balanceDue}</strong> directly.
-                  </p>
-                  
-                  <div className="pt-2 flex items-center space-x-2">
-                    <span className="text-[11px] font-mono text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 print:bg-slate-50 print:text-slate-900 print:border-slate-300">
-                      UPI ID: {currentUpiId}
-                    </span>
-                    <button
-                      onClick={handleCopyUPI}
-                      className="text-xs font-extrabold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 flex items-center gap-1 bg-white dark:bg-slate-800 hover:bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 transition print:hidden"
-                    >
-                      {copiedUpi ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedUpi ? 'Copied!' : 'Copy VPA'}</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
+          {/* 5. Bottom 4-Column Detailed Footer */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 print:grid-cols-4 border border-slate-300 divide-y lg:divide-y-0 lg:divide-x print:divide-y-0 print:divide-x divide-slate-300 text-[10px] sm:text-[11px] bg-slate-50/70 break-inside-avoid">
+            {/* Packaging / Logistics Notes */}
+            <div className="p-2.5 space-y-1">
+              <p className="font-extrabold text-slate-900">Packaging / Logistics Notes:</p>
+              <ul className="list-disc pl-4 space-y-0.5 text-slate-600 leading-snug">
+                <li>{order.dispatchNotes || 'Goods packed & verified at factory dispatch gate.'}</li>
+                <li>Weight verified before loading onto transport.</li>
+              </ul>
+            </div>
 
-              <div className="w-full sm:w-auto flex sm:flex-col justify-center items-end gap-2 print:hidden">
+            {/* Payment & Balance Summary */}
+            <div className="p-2.5 space-y-1 font-mono">
+              <p className="font-sans font-extrabold text-slate-900">Payment Summary:</p>
+              <div className="flex justify-between text-slate-600">
+                <span>Grand Total:</span>
+                <span className="font-bold text-slate-900">{formatCurrency(totalAmount)}</span>
+              </div>
+              <div className="flex justify-between text-emerald-700">
+                <span>Amount Paid:</span>
+                <span className="font-bold">{formatCurrency(paidAmount)}</span>
+              </div>
+              <div className="flex justify-between text-amber-700 font-black border-t border-slate-300 pt-1">
+                <span>Balance Due:</span>
+                <span>{formatCurrency(balanceDue)}</span>
+              </div>
+            </div>
+
+            {/* Bank / UPI Details */}
+            <div className="p-2.5 space-y-1">
+              <p className="font-extrabold text-slate-900">Bank / UPI Details:</p>
+              <p className="font-semibold text-slate-800">{currentCompanyName}</p>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-mono text-slate-700">UPI: {currentUpiId}</span>
                 <button
-                  onClick={handleWhatsAppShare}
-                  className="w-full sm:w-auto inline-flex items-center justify-center space-x-2 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-lg shadow-emerald-600/30 transition transform active:scale-95"
+                  onClick={handleCopyUPI}
+                  className="text-[10px] font-bold text-indigo-700 bg-white border border-slate-300 px-1.5 py-0.5 rounded print:hidden cursor-pointer inline-flex items-center gap-0.5"
                 >
-                  <Send className="w-4 h-4" />
-                  <span>Send Bill on WhatsApp</span>
+                  {copiedUpi ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
+                  <span>{copiedUpi ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
-            </div>
-          )}
-
-          {/* Financial Totals Calculation Box */}
-          <div className="flex flex-col sm:flex-row print:flex-row justify-between items-start gap-4 break-inside-avoid">
-            {/* Dispatch Notes */}
-            <div className="flex-1 bg-white dark:bg-slate-900 p-4 print:p-3 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-1 shadow-sm print:shadow-none print:bg-white print:border-slate-300">
-              <span className="text-[11px] font-bold text-slate-400 uppercase flex items-center gap-1">
-                <Truck className="w-3.5 h-3.5 text-sky-500" /> Dispatch & Delivery Remarks
-              </span>
-              <p className="text-xs text-slate-600 dark:text-slate-300 italic">{order.dispatchNotes || 'No specific dispatch notes recorded for this bill.'}</p>
+              {balanceDue > 0 && (
+                <div className="pt-1 flex items-center gap-2">
+                  <img src={qrImageUrl} alt="UPI QR" className="w-12 h-12 border border-slate-300 bg-white p-0.5" />
+                  <span className="text-[9px] text-slate-500 leading-tight">Scan QR to pay ₹{balanceDue}</span>
+                </div>
+              )}
             </div>
 
-            {/* Bill Summary Calculations */}
-            <div className="w-full sm:w-72 print:w-72 bg-white dark:bg-slate-900 p-4 print:p-3 rounded-2xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs shadow-sm print:shadow-none print:bg-white print:border-slate-300">
-              <div className="flex justify-between text-slate-500 dark:text-slate-400">
-                <span>Subtotal Amount</span>
-                <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">{formatCurrency(order.subtotalAmount)}</span>
-              </div>
-              <div className="flex justify-between text-slate-500 dark:text-slate-400">
-                <span>GST Tax ({order.taxRate || 18}%)</span>
-                <span className="font-semibold text-slate-800 dark:text-slate-200 font-mono">{formatCurrency(order.taxAmount)}</span>
-              </div>
-              <div className="border-t border-slate-200 dark:border-slate-800 pt-2 flex justify-between font-extrabold text-sm text-slate-900 dark:text-white">
-                <span>Total Bill Amount</span>
-                <span className="text-sky-600 dark:text-sky-400 font-mono font-black">{formatCurrency(order.totalAmount)}</span>
-              </div>
-
-              <div className="border-t border-slate-100 dark:border-slate-800 pt-2 flex justify-between text-emerald-600 dark:text-emerald-400 font-semibold">
-                <span>Amount Paid</span>
-                <span className="font-mono">{formatCurrency(order.paidAmount)}</span>
-              </div>
-              <div className="flex justify-between text-amber-600 dark:text-amber-400 font-black">
-                <span>Balance Outstanding Due</span>
-                <span className="font-mono">{formatCurrency(order.balanceDue)}</span>
+            {/* Signatures */}
+            <div className="p-2.5 flex flex-col justify-between text-center">
+              <p className="font-extrabold text-slate-900">Signatures:</p>
+              <div className="mt-8 border-t border-slate-400 pt-1 text-[10px] text-slate-600 font-semibold">
+                Authorized Signatory
               </div>
             </div>
           </div>
 
-          {/* Print-Only Signature Footer */}
-          <div className="hidden print:flex justify-between items-end pt-8 mt-4 border-t border-slate-300 text-xs text-slate-700 break-inside-avoid">
-            <div>
-              <p className="font-semibold">Customer Acceptance</p>
-              <div className="w-40 border-b border-slate-400 mt-8"></div>
-              <p className="text-[10px] text-slate-500 mt-1">Receiver&apos;s Signature / Stamp</p>
-            </div>
-            <div className="text-right">
-              <p className="font-semibold">For {currentCompanyName}</p>
-              <div className="w-40 border-b border-slate-400 mt-8 ml-auto"></div>
-              <p className="text-[10px] text-slate-500 mt-1">Authorized Signatory</p>
-            </div>
-          </div>
-
+          <div className="h-1.5 bg-gradient-to-r from-[#486880] via-[#486880] to-[#ebb052] rounded-b" />
         </div>
 
-        {/* Modal Footer */}
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 print:hidden">
-          <span className="font-mono text-[11px]">Computer-generated B2B Invoice Bill</span>
+        {/* Modal Footer (Hidden on Print) */}
+        <div className="px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between text-xs text-slate-500 print:hidden">
+          <span className="font-mono text-[11px]">Computer-generated Detailed Manufacturing Tax Invoice</span>
           <button
             onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold transition border border-slate-200 dark:border-slate-700"
+            className="px-4 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold transition cursor-pointer"
           >
             Close Viewer
           </button>

@@ -351,59 +351,81 @@ export const exportInvoiceToExcel = (order, companyName = 'Manufacturing ERP Ent
   if (!order) return;
   const safeCompanyName = (typeof companyName === 'string' && companyName.trim()) ? companyName.trim() : 'Manufacturing ERP Enterprise';
   const invoiceDate = order.orderDate
-    ? new Date(order.orderDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+    ? new Date(order.orderDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
     : '-';
   const items = order.items || [];
+  const taxRate = Number(order.taxRate ?? 18);
+  const halfTaxRate = Math.round((taxRate / 2) * 100) / 100;
   const totalBags = items.reduce((s, it) => s + (Number(it.bags) || 0), 0);
   const totalQty = Math.round((items.reduce((s, it) => s + (Number(it.quantity) || 0), 0) + Number.EPSILON) * 100) / 100;
+  const subtotalAmount = Number(order.subtotalAmount ?? items.reduce((s, it) => s + (Number(it.subtotal) || 0), 0));
+  const taxAmount = Number(order.taxAmount ?? Math.round(subtotalAmount * (taxRate / 100) * 100) / 100);
+  const cgstTotal = Math.round((taxAmount / 2) * 100) / 100;
+  const sgstTotal = Math.round((taxAmount - cgstTotal) * 100) / 100;
+  const totalAmount = Number(order.totalAmount ?? subtotalAmount + taxAmount);
 
   const sheetData = [
-    [safeCompanyName.toUpperCase(), '', '', '', '', '', ''],
-    ['TAX INVOICE / B2B DISPATCH BILL', '', '', '', '', '', ''],
+    ['TAX INVOICE - MANUFACTURING DIVISION', '', '', '', '', '', '', '', '', '', '', ''],
+    [safeCompanyName.toUpperCase(), '', '', '', '', '', '', '', 'Invoice #', order.orderNumber || '-', 'Date', invoiceDate],
     [],
-    ['Invoice Number', order.orderNumber || '-', '', '', 'Invoice Date', invoiceDate, ''],
-    ['Payment Status', order.paymentStatus || 'UNPAID', '', '', 'UPI ID', upiId || 'N/A', ''],
+    ['Plant Unit / Invoice Ref', safeCompanyName, '', 'Dispatch From', safeCompanyName, '', 'Consignee (Ship To)', order.party?.name || 'N/A', '', 'Buyer (Bill To)', order.party?.name || 'N/A', ''],
+    ['Payment Status', order.paymentStatus || 'UNPAID', '', 'UPI ID', upiId || 'N/A', '', 'GSTIN', order.party?.gstin || 'N/A', '', 'Phone', order.party?.phone ? `+91 ${order.party.phone.replace(/\D/g, '').slice(-10)}` : 'N/A', ''],
+    ['Address', order.party?.address || 'N/A', '', '', '', '', '', '', '', '', '', ''],
     [],
-    ['BILLED TO (PARTY DETAILS)', '', '', '', 'ISSUED BY', safeCompanyName, ''],
-    ['Party Name', order.party?.name || 'N/A', '', '', 'GSTIN', order.party?.gstin || 'N/A', ''],
-    ['Phone', order.party?.phone ? `+91 ${order.party.phone.replace(/\D/g, '').slice(-10)}` : 'N/A', '', '', 'Address', order.party?.address || 'N/A', ''],
+    ['Transporter Name', order.transporterName || 'Self / Direct', '', 'LR No', order.lrNumber || order.orderNumber || '-', '', 'Lorry / Vehicle No', order.vehicleNumber || order.lorryNumber || 'As Dispatched', '', 'LR Date', invoiceDate, ''],
+    ['Delivery Note', order.dispatchNotes || 'Standard Dispatch', '', '', '', '', '', '', '', '', '', ''],
     [],
-    ['#', 'Item / Product Name', 'Bags / Pcs', 'Qty / Bag (kg)', 'Total Wt / Qty', 'Unit Rate (INR)', 'Subtotal (INR)'],
-    ...items.map((item, idx) => [
-      idx + 1,
-      item.productName || item.product?.productName || 'Goods Item',
-      Number(item.bags) > 0 ? Number(item.bags) : 0,
-      Number(item.qtyPerBag) > 0 ? Number(item.qtyPerBag) : 0,
-      `${Number(item.quantity) || 0} ${item.unit || 'Kg'}`,
-      Number(item.unitPrice) || 0,
-      Number(item.subtotal || (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0)) || 0,
-    ]),
-    ['', 'TOTAL DISPATCH', totalBags > 0 ? totalBags : '-', '-', `${totalQty} Kg`, '', Number(order.subtotalAmount) || 0],
+    ['S.No', 'Item Code', 'Product Description', 'Bags / Batch', 'Net Wt / Qty', 'Qty / Bag', 'Unit', 'Base Rate (INR)', 'Taxable Amt (INR)', `CGST ${halfTaxRate}%`, `SGST ${halfTaxRate}%`, 'Total (INR)'],
+    ...items.map((item, idx) => {
+      const rowTaxable = Number(item.subtotal) || (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+      const rowCgst = Math.round(rowTaxable * (halfTaxRate / 100) * 100) / 100;
+      const rowSgst = Math.round(rowTaxable * (halfTaxRate / 100) * 100) / 100;
+      const rowTotal = Math.round((rowTaxable + rowCgst + rowSgst) * 100) / 100;
+      return [
+        idx + 1,
+        item.sku || item.itemCode || `ITM-${String(idx + 1).padStart(4, '0')}`,
+        item.productName || item.product?.productName || 'Goods Item',
+        Number(item.bags) > 0 ? `${Number(item.bags)} Bags` : item.batchNo || '-',
+        Number(item.quantity) || 0,
+        Number(item.qtyPerBag) > 0 ? Number(item.qtyPerBag) : '-',
+        item.unit || 'Kg',
+        Number(item.unitPrice) || 0,
+        rowTaxable,
+        rowCgst,
+        rowSgst,
+        rowTotal,
+      ];
+    }),
+    ['', '', 'TOTAL', totalBags > 0 ? `${totalBags} Bags` : '-', totalQty, '', '', 'Subtotal', subtotalAmount, cgstTotal, sgstTotal, totalAmount],
     [],
-    ['', '', '', '', '', 'Subtotal (INR)', Number(order.subtotalAmount) || 0],
-    ['', '', '', '', '', `GST (${order.taxRate || 18}%)`, Number(order.taxAmount) || 0],
-    ['', '', '', '', '', 'Total Bill Amount (INR)', Number(order.totalAmount) || 0],
-    ['', '', '', '', '', 'Amount Paid (INR)', Number(order.paidAmount) || 0],
-    ['', '', '', '', '', 'Balance Due (INR)', Number(order.balanceDue) || 0],
+    ['', '', '', '', '', '', '', '', '', '', 'Grand Total (INR)', totalAmount],
+    ['', '', '', '', '', '', '', '', '', '', 'Amount Paid (INR)', Number(order.paidAmount) || 0],
+    ['', '', '', '', '', '', '', '', '', '', 'Balance Due (INR)', Number(order.balanceDue) || 0],
     [],
-    ['Dispatch Notes', order.dispatchNotes || 'Goods dispatched in good condition.', '', '', '', '', ''],
+    ['Packaging / Logistics Notes', order.dispatchNotes || 'Goods packed & verified at factory dispatch gate.', '', '', '', '', '', '', '', '', '', ''],
   ];
 
   const ws = XLSX.utils.aoa_to_sheet(sheetData);
   ws['!merges'] = [
-    { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
-    { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } },
-    { s: { r: 6, c: 0 }, e: { r: 6, c: 3 } },
-    { s: { r: 20, c: 1 }, e: { r: 20, c: 6 } },
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 11 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 7 } },
+    { s: { r: 5, c: 1 }, e: { r: 5, c: 11 } },
+    { s: { r: 8, c: 1 }, e: { r: 8, c: 11 } },
+    { s: { r: 18, c: 1 }, e: { r: 18, c: 11 } },
   ];
   ws['!cols'] = [
+    { wch: 10 },
+    { wch: 14 },
+    { wch: 28 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 12 },
+    { wch: 10 },
+    { wch: 15 },
     { wch: 16 },
-    { wch: 30 },
     { wch: 14 },
     { wch: 16 },
     { wch: 16 },
-    { wch: 22 },
-    { wch: 18 },
   ];
 
   const wb = XLSX.utils.book_new();
@@ -418,7 +440,7 @@ export const exportHistoricalBillToExcel = (billData, companyName = 'Manufacturi
   const items = billData.items || [];
   const billNumber = billData.billNumber || billData.orderNumber || 'HIST-BILL';
   const formattedDate = billData.date
-    ? new Date(billData.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+    ? new Date(billData.date).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
     : '-';
   const totalBags = items.reduce((sum, it) => sum + (Number(it.bags) || 0), 0);
   const totalWeight = Math.round((items.reduce((sum, it) => sum + (Number(it.totalWeight) || 0), 0) + Number.EPSILON) * 100) / 100;
@@ -428,47 +450,53 @@ export const exportHistoricalBillToExcel = (billData, companyName = 'Manufacturi
   const paymentStatus = billData.paymentStatus || (balanceDue <= 0 ? 'PAID' : paymentReceived > 0 ? 'PARTIAL' : 'UNPAID');
 
   const sheetData = [
-    [safeCompanyName.toUpperCase(), '', '', '', '', '', ''],
-    ['TAX INVOICE / REGISTER BILL STATEMENT', '', '', '', '', '', ''],
+    ['TAX INVOICE - MANUFACTURING DIVISION', '', '', '', '', '', '', '', ''],
+    [safeCompanyName.toUpperCase(), '', '', '', '', 'Invoice #', `#${billNumber}`, 'Date', formattedDate],
     [],
-    ['Invoice Reference', `#${billNumber}`, '', '', 'Date of Issue', formattedDate, ''],
-    ['Payment Status', paymentStatus, '', '', 'Issued By', safeCompanyName, ''],
+    ['Consignee / Buyer', party.name || 'Valued Customer', '', 'Phone', party.phone ? `+91 ${party.phone.replace(/\D/g, '').slice(-10)}` : 'N/A', 'GSTIN', party.gstin || 'N/A', 'Status', paymentStatus],
+    ['Address', party.address || 'N/A', '', '', '', '', '', '', ''],
     [],
-    ['Party Name', party.name || 'Valued Customer', '', '', 'GSTIN', party.gstin || 'N/A', ''],
-    ['Phone', party.phone ? `+91 ${party.phone.replace(/\D/g, '').slice(-10)}` : 'N/A', '', '', 'Address', party.address || 'N/A', ''],
+    ['Transporter Name', billData.transporterName || 'Self / Direct', 'LR No', billData.lrNumber || billNumber, 'Lorry / Vehicle No', billData.vehicleNumber || billData.lorryNumber || 'As Dispatched', 'LR Date', formattedDate, ''],
+    ['Delivery Note', billData.notes || 'Standard Dispatch', '', '', '', '', '', '', ''],
     [],
-    ['#', 'Particulars / Description', 'Bags / Pcs', 'Qty / Bag (kg)', 'Total Wt (kg)', 'Rate (INR/kg)', 'Amount (INR)'],
+    ['S.No', 'Item Code', 'Product Description', 'Bags / Batch', 'Net Wt (kg)', 'Qty / Bag (kg)', 'Unit', 'Rate (INR/kg)', 'Amount (INR)'],
     ...items.map((it, idx) => [
       idx + 1,
+      it.sku || it.itemCode || `ITM-${String(idx + 1).padStart(4, '0')}`,
       it.description || 'Goods Item',
-      Number(it.bags) > 0 ? Number(it.bags) : 0,
-      Number(it.qtyPerBag) > 0 ? Number(it.qtyPerBag) : 0,
+      Number(it.bags) > 0 ? `${Number(it.bags)} Bags` : it.batchNo || '-',
       Number(it.totalWeight) || 0,
+      Number(it.qtyPerBag) > 0 ? Number(it.qtyPerBag) : '-',
+      it.unit || 'KG',
       Number(it.rate) || 0,
       Number(it.amount) || 0,
     ]),
-    ['', 'TOTAL DISPATCH', totalBags > 0 ? totalBags : '-', '-', totalWeight, '', subTotal],
+    ['', '', 'TOTAL', totalBags > 0 ? `${totalBags} Bags` : '-', totalWeight, '', '', 'Bill Total', subTotal],
     [],
-    ['', '', '', '', '', 'Subtotal Amount (INR)', subTotal],
-    ['', '', '', '', '', 'Payment Received (INR)', paymentReceived],
-    ['', '', '', '', '', 'Balance Due (INR)', balanceDue],
+    ['', '', '', '', '', '', '', 'Bill Total (INR)', subTotal],
+    ['', '', '', '', '', '', '', 'Paid / Adv (INR)', paymentReceived],
+    ['', '', '', '', '', '', '', 'Balance Due (INR)', balanceDue],
     [],
-    ['Notes', billData.notes || 'Goods dispatched in good condition.', '', '', '', '', ''],
+    ['Packaging / Logistics Notes', billData.notes || 'Goods dispatched in good condition.', '', '', '', '', '', '', ''],
   ];
 
   const ws = XLSX.utils.aoa_to_sheet(sheetData);
   ws['!merges'] = [
-    { s: { r: 0, c: 0 }, e: { r: 0, c: 6 } },
-    { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } },
-    { s: { r: 17, c: 1 }, e: { r: 17, c: 6 } },
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 8 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 4 } },
+    { s: { r: 4, c: 1 }, e: { r: 4, c: 8 } },
+    { s: { r: 7, c: 1 }, e: { r: 7, c: 8 } },
+    { s: { r: 17, c: 1 }, e: { r: 17, c: 8 } },
   ];
   ws['!cols'] = [
+    { wch: 10 },
     { wch: 16 },
-    { wch: 30 },
+    { wch: 28 },
+    { wch: 16 },
     { wch: 14 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 22 },
+    { wch: 14 },
+    { wch: 10 },
+    { wch: 18 },
     { wch: 18 },
   ];
 
