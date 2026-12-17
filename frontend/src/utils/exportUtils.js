@@ -855,13 +855,35 @@ export const printElementById = (elementId, docTitle = 'Tax Invoice') => {
     return;
   }
 
+  // Extract all loaded CSS rules synchronously so the print iframe never races with network stylesheets
+  let inlinedCss = '';
+  try {
+    for (const sheet of Array.from(document.styleSheets)) {
+      try {
+        const rules = sheet.cssRules || sheet.rules;
+        if (rules) {
+          inlinedCss += Array.from(rules).map((r) => r.cssText).join('\n') + '\n';
+        }
+      } catch {
+        // Cross-origin stylesheet fallback
+      }
+    }
+  } catch {
+    // Ignore stylesheet inspection errors
+  }
+
+  const linkNodes = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
+    .map((node) => node.outerHTML)
+    .join('\n');
+
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
+  iframe.style.left = '-9999px';
+  iframe.style.top = '0';
+  iframe.style.width = '1024px';
+  iframe.style.height = '768px';
   iframe.style.border = '0';
+  iframe.style.opacity = '0';
   iframe.setAttribute('aria-hidden', 'true');
   document.body.appendChild(iframe);
 
@@ -872,15 +894,9 @@ export const printElementById = (elementId, docTitle = 'Tax Invoice') => {
     return;
   }
 
-  // Clone all stylesheets and inline styles from the current page
-  const styleNodes = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
-    .map((node) => node.outerHTML)
-    .join('\n');
-
-  // Force 4-column grids in print regardless of narrow print viewport width
   const printResetCss = `
     <style>
-      @page { size: A4 portrait; margin: 8mm; }
+      @page { size: A4 landscape; margin: 8mm; }
       html, body {
         margin: 0 !important;
         padding: 0 !important;
@@ -891,9 +907,15 @@ export const printElementById = (elementId, docTitle = 'Tax Invoice') => {
       }
       .print-shell {
         width: 100%;
-        max-width: 780px;
+        max-width: 1000px;
         margin: 0 auto;
+        padding: 8px;
         background: #ffffff;
+      }
+      .print-shell > div {
+        overflow: visible !important;
+        max-height: none !important;
+        padding: 0 !important;
       }
       .print\\:hidden { display: none !important; }
       .print\\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
@@ -910,7 +932,8 @@ export const printElementById = (elementId, docTitle = 'Tax Invoice') => {
   <head>
     <meta charset="utf-8" />
     <title>${String(docTitle).replace(/</g, '&lt;')}</title>
-    ${styleNodes}
+    ${linkNodes}
+    <style>${inlinedCss}</style>
     ${printResetCss}
   </head>
   <body>
@@ -919,7 +942,10 @@ export const printElementById = (elementId, docTitle = 'Tax Invoice') => {
 </html>`);
   iframeDoc.close();
 
+  let printed = false;
   const triggerPrint = () => {
+    if (printed) return;
+    printed = true;
     try {
       iframe.contentWindow?.focus();
       iframe.contentWindow?.print();
@@ -928,11 +954,11 @@ export const printElementById = (elementId, docTitle = 'Tax Invoice') => {
         if (iframe.parentNode) {
           iframe.parentNode.removeChild(iframe);
         }
-      }, 1500);
+      }, 2000);
     }
   };
 
-  // Wait briefly for linked CSS & QR images inside the iframe to finish painting
-  setTimeout(triggerPrint, 250);
+  iframe.onload = () => setTimeout(triggerPrint, 100);
+  setTimeout(triggerPrint, 350);
 };
 

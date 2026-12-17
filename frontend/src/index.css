@@ -84,8 +84,8 @@
 /* Print Optimization Styles */
 @media print {
   @page {
-    margin: 10mm;
-    size: A4 portrait;
+    margin: 8mm;
+    size: A4 landscape;
   }
 
   html,
@@ -99,52 +99,8 @@
     print-color-adjust: exact;
   }
 
-  /* Hide everything except the active printable bill/invoice */
-  body * {
-    visibility: hidden !important;
-  }
-
-  #printable-invoice,
-  #printable-invoice *,
-  #printable-historical-bill,
-  #printable-historical-bill * {
-    visibility: visible !important;
-  }
-
-  #printable-invoice,
-  #printable-historical-bill {
-    position: absolute !important;
-    left: 0 !important;
-    right: 0 !important;
-    top: 0 !important;
-    width: 100% !important;
-    max-width: 780px !important;
-    max-height: none !important;
-    overflow: visible !important;
-    padding: 12px 14px !important;
-    margin: 0 auto !important;
-    background: #ffffff !important;
-    color: #0f172a !important;
-    border: 1px solid #cbd5e1 !important;
-    border-radius: 8px !important;
-    box-shadow: none !important;
-  }
-
   .print\:hidden {
     display: none !important;
-    visibility: hidden !important;
-  }
-
-  .fixed {
-    position: static !important;
-  }
-
-  .backdrop-blur-sm,
-  .backdrop-blur-md,
-  .bg-slate-950\/85,
-  .bg-slate-950\/80 {
-    background: transparent !important;
-    backdrop-filter: none !important;
   }
 
   table {
