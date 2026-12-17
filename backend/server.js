@@ -1,12 +1,9 @@
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
-const mongoose = require('mongoose');
-const connectDB = require('./config/db');
-const { tenantAutoStampPlugin } = require('./utils/tenantContext');
-
-// Register global multi-tenant auto-stamp plugin before models are loaded
-mongoose.plugin(tenantAutoStampPlugin);
+const { checkPostgresHealth, disconnectPostgres } = require('./config/db');
+const { ensureDefaultAdmin } = require('./controllers/authController');
+const { startRenewalCron } = require('./services/renewalEngine');
 
 dotenv.config();
 
@@ -19,34 +16,26 @@ app.use(express.urlencoded({ extended: true }));
 
 // Root test route
 app.get('/', (req, res) => {
-  res.json({ message: "Backend is running successfully!" });
+  res.json({ message: 'Backend is running successfully!' });
 });
 
-// Connect Database & Ensure Initial Data
-const seedData = require('./seed.js');
-const { ensureDefaultAdmin } = require('./controllers/authController');
-const migrateToMultiTenant = require('./migrateToMultiTenant');
-const { startRenewalCron } = require('./services/renewalEngine');
-
-connectDB().then(async () => {
+const initializePostgres = async () => {
   try {
-    const Party = require('./models/Party');
-    const partyCount = await Party.countDocuments();
-    if (partyCount === 0) {
-      console.log('[Database Seed]: Seeding initial manufacturing ERP data...');
-      await seedData();
+    const health = await checkPostgresHealth();
+    if (!health.connected) {
+      console.error('[PostgreSQL Error]: Could not connect to PostgreSQL:', health.error);
+      return;
     }
-    // Ensure default admin user is seeded once DB is ready
+    console.log('[PostgreSQL]: Connected to manufacturing_erp via Prisma');
+
     await ensureDefaultAdmin();
-    // Run safe multi-tenant SaaS migration & seed plans + super_admin
-    await migrateToMultiTenant();
-    // Start daily automated renewal status engine
     startRenewalCron();
   } catch (err) {
-    console.warn('[Database Seed Warning]:', err.message);
+    console.warn('[PostgreSQL Bootstrap Warning]:', err.message);
   }
-});
+};
 
+initializePostgres();
 
 // Middleware to enforce user authentication & multi-tenant data isolation
 const { protect, verifySuperAdmin } = require('./middleware/authMiddleware');
@@ -65,27 +54,11 @@ app.use('/api/historical-bills', protect, require('./routes/historicalBillRoutes
 
 // Health check
 app.get('/api/health', async (req, res) => {
-  const { checkPostgresHealth } = connectDB;
   const pgHealth = await checkPostgresHealth();
-  const mongoConnected = mongoose.connection && mongoose.connection.readyState === 1;
-  const healthy = mongoConnected || pgHealth.connected;
-  res.status(healthy ? 200 : 503).json({
-    status: healthy ? 'OK' : 'DEGRADED',
+  res.status(pgHealth.connected ? 200 : 503).json({
+    status: pgHealth.connected ? 'OK' : 'DEGRADED',
     service: 'Manufacturing ERP API',
-    database: mongoConnected
-      ? {
-          connected: true,
-          engine: 'MongoDB',
-          orm: 'Mongoose',
-          host: mongoose.connection.host,
-        }
-      : {
-          connected: pgHealth.connected,
-          engine: pgHealth.engine,
-          orm: pgHealth.orm,
-          type: 'PostgreSQL (Prisma)',
-          ...(pgHealth.error ? { error: pgHealth.error } : {}),
-        },
+    database: pgHealth,
     timestamp: new Date().toISOString(),
   });
 });
@@ -118,6 +91,15 @@ const startServer = (port) => {
   });
 };
 
+process.on('SIGINT', async () => {
+  await disconnectPostgres();
+  process.exit(0);
+});
+
+process.on('SIGTERM', async () => {
+  await disconnectPostgres();
+  process.exit(0);
+});
+
 const PORT = process.env.PORT || 5000;
 startServer(PORT);
-
