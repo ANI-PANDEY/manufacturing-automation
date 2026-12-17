@@ -843,3 +843,96 @@ export const exportHistoricalBillToPDF = (billData, companyName = 'Manufacturing
   doc.save(`Bill_${billNumber}_${Date.now()}.pdf`);
 };
 
+/**
+ * Print a specific DOM element (e.g. #printable-invoice or #printable-historical-bill)
+ * inside an isolated hidden iframe so background modals, sidebars, and overflow-hidden
+ * containers can never cause a blank print preview.
+ */
+export const printElementById = (elementId, docTitle = 'Tax Invoice') => {
+  const targetEl = document.getElementById(elementId);
+  if (!targetEl) {
+    window.print();
+    return;
+  }
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(iframe);
+
+  const iframeDoc = iframe.contentDocument || iframe.contentWindow?.document;
+  if (!iframeDoc) {
+    document.body.removeChild(iframe);
+    window.print();
+    return;
+  }
+
+  // Clone all stylesheets and inline styles from the current page
+  const styleNodes = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
+    .map((node) => node.outerHTML)
+    .join('\n');
+
+  // Force 4-column grids in print regardless of narrow print viewport width
+  const printResetCss = `
+    <style>
+      @page { size: A4 portrait; margin: 8mm; }
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        color: #0f172a !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      .print-shell {
+        width: 100%;
+        max-width: 780px;
+        margin: 0 auto;
+        background: #ffffff;
+      }
+      .print\\:hidden { display: none !important; }
+      .print\\:grid-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+      .print\\:divide-x > :not([hidden]) ~ :not([hidden]) {
+        border-left-width: 1px !important;
+        border-top-width: 0px !important;
+      }
+    </style>
+  `;
+
+  iframeDoc.open();
+  iframeDoc.write(`<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>${String(docTitle).replace(/</g, '&lt;')}</title>
+    ${styleNodes}
+    ${printResetCss}
+  </head>
+  <body>
+    <div class="print-shell">${targetEl.outerHTML}</div>
+  </body>
+</html>`);
+  iframeDoc.close();
+
+  const triggerPrint = () => {
+    try {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+    } finally {
+      setTimeout(() => {
+        if (iframe.parentNode) {
+          iframe.parentNode.removeChild(iframe);
+        }
+      }, 1500);
+    }
+  };
+
+  // Wait briefly for linked CSS & QR images inside the iframe to finish painting
+  setTimeout(triggerPrint, 250);
+};
+

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X, Printer, Download, FileText, FileSpreadsheet, Trash2, Send, Copy, Check } from 'lucide-react';
-import { formatCurrency, exportInvoiceToPDF, exportInvoiceToExcel, shareInvoiceOnWhatsApp, getUPIQRCodeImageURL } from '../utils/exportUtils';
+import { formatCurrency, exportInvoiceToPDF, exportInvoiceToExcel, printElementById, shareInvoiceOnWhatsApp, getUPIQRCodeImageURL } from '../utils/exportUtils';
 import { useAuth } from '../context/AuthContext';
 import { useIndustry } from '../context/IndustryContext';
 
@@ -39,7 +39,7 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
     : '-';
 
   const handlePrint = () => {
-    window.print();
+    printElementById('printable-invoice', `Invoice_${order.orderNumber || 'Bill'}`);
   };
 
   const handleDownloadPDF = () => {

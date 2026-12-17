@@ -6,7 +6,7 @@ import {
   FileText,
   FileSpreadsheet,
 } from 'lucide-react';
-import { formatCurrency, exportHistoricalBillToPDF, exportHistoricalBillToExcel } from '../utils/exportUtils';
+import { formatCurrency, exportHistoricalBillToPDF, exportHistoricalBillToExcel, printElementById } from '../utils/exportUtils';
 import { useAuth } from '../context/AuthContext';
 
 const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
@@ -40,7 +40,7 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
   const partyPhone = party.phone ? `+91 ${party.phone.replace(/\D/g, '').slice(-10)}` : 'N/A';
 
   const handlePrint = () => {
-    window.print();
+    printElementById('printable-historical-bill', `Bill_${billNumber}`);
   };
 
   const handleDownloadPDF = () => {
