@@ -900,6 +900,9 @@ export const printElementById = (elementId, docTitle = 'Tax Invoice') => {
       html, body {
         margin: 0 !important;
         padding: 0 !important;
+        height: auto !important;
+        min-height: 0 !important;
+        overflow: visible !important;
         background: #ffffff !important;
         color: #0f172a !important;
         -webkit-print-color-adjust: exact !important;
@@ -926,22 +929,6 @@ export const printElementById = (elementId, docTitle = 'Tax Invoice') => {
     </style>
   `;
 
-  iframeDoc.open();
-  iframeDoc.write(`<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    <title>${String(docTitle).replace(/</g, '&lt;')}</title>
-    ${linkNodes}
-    <style>${inlinedCss}</style>
-    ${printResetCss}
-  </head>
-  <body>
-    <div class="print-shell">${targetEl.outerHTML}</div>
-  </body>
-</html>`);
-  iframeDoc.close();
-
   let printed = false;
   const triggerPrint = () => {
     if (printed) return;
@@ -959,6 +946,23 @@ export const printElementById = (elementId, docTitle = 'Tax Invoice') => {
   };
 
   iframe.onload = () => setTimeout(triggerPrint, 100);
+
+  iframeDoc.open();
+  iframeDoc.write(`<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>${String(docTitle).replace(/</g, '&lt;')}</title>
+    ${linkNodes}
+    <style>${inlinedCss}</style>
+    ${printResetCss}
+  </head>
+  <body>
+    <div class="print-shell">${targetEl.outerHTML}</div>
+  </body>
+</html>`);
+  iframeDoc.close();
+
   setTimeout(triggerPrint, 350);
 };
 

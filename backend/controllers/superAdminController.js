@@ -18,7 +18,7 @@ const isDbReady = () => mongoose.connection && mongoose.connection.readyState ==
 const writeAuditLog = async ({ admin, tenantId, action, details }) => {
   const entry = {
     admin_id: admin?.id && mongoose.Types.ObjectId.isValid(admin.id) ? admin.id : undefined,
-    admin_email: admin?.email || 'superadmin@stackpulse.com',
+    admin_email: admin?.email || 'superadmin@sahajo.com',
     tenant_id: tenantId && mongoose.Types.ObjectId.isValid(tenantId) ? tenantId : undefined,
     action,
     details: details || {},

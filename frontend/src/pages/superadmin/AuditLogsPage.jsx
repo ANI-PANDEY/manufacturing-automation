@@ -85,7 +85,7 @@ const AuditLogsPage = () => {
                       {log.tenant?.company_name || log.tenant_id?.company_name || '-'}
                     </td>
                     <td className="py-3 px-4 text-slate-600 dark:text-slate-300">
-                      {log.admin_email || 'superadmin@stackpulse.com'}
+                      {log.admin_email || 'superadmin@sahajo.com'}
                     </td>
                     <td className="py-3 px-4 font-mono text-[11px] text-slate-500 max-w-md truncate">
                       {JSON.stringify(log.details)}

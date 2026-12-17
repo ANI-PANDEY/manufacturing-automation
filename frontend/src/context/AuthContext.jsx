@@ -159,10 +159,10 @@ export const AuthProvider = ({ children }) => {
           console.warn('[AuthContext]: Remote validation failed, using cached session:', err.message);
           const cachedUser = JSON.parse(localStorage.getItem('erp_user_backup') || 'null');
           if (cachedUser) {
-            if (cachedUser.email === 'admin@manufacturer.com') {
-              cachedUser.email = 'admin@stackpulse.com';
-              cachedUser.name = 'StackPulse Administrator';
-              cachedUser.companyName = 'StackPulse Enterprise';
+            if (cachedUser.email === 'admin@manufacturer.com' || cachedUser.email === 'admin@stackpulse.com') {
+              cachedUser.email = 'admin@sahajo.com';
+              cachedUser.name = 'Sahajo Administrator';
+              cachedUser.companyName = 'Sahajo Enterprise';
               localStorage.setItem('erp_user_backup', JSON.stringify(cachedUser));
             }
             setUser(cachedUser);
