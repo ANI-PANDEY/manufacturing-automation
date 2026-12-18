@@ -1,0 +1,42 @@
+enum TenantStatus {
+  trial
+  active
+  expiring_soon
+  expired
+  suspended
+}
+
+enum ClusterMode {
+  SCHEMA
+  DEDICATED_DB
+}
+
+model Tenant {
+  id               String       @id @default(uuid()) @db.Uuid
+  legacy_mongo_id  String?      @unique
+  company_name     String
+  owner_name       String
+  email            String
+  phone            String
+  gst_number       String       @default("")
+  legal_name       String       @default("")
+  pan              String       @default("")
+  address          String       @default("")
+  state_code       String       @default("27")
+  city_state       String       @default("")
+  status           TenantStatus @default(trial)
+  schema_name      String       @unique
+  cluster_mode     ClusterMode  @default(SCHEMA)
+  dedicated_db_url String?
+  created_at       DateTime     @default(now())
+  updated_at       DateTime     @updatedAt
+
+  users                User[]
+  subscriptions        Subscription[]
+  subscriptionInvoices SubscriptionInvoice[]
+  adminAuditLogs       AdminAuditLog[]
+
+  @@index([status])
+  @@index([email])
+  @@map("tenants")
+}

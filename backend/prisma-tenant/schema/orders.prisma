@@ -1,0 +1,57 @@
+enum OrderPaymentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+}
+
+model Order {
+  id              String             @id @default(uuid()) @db.Uuid
+  legacy_mongo_id String?            @unique
+  userId          String?            @map("user_id") @db.Uuid
+  tenant_id       String?            @db.Uuid
+  orderNumber     String             @map("order_number")
+  partyId         String             @map("party_id") @db.Uuid
+  orderDate       DateTime           @default(now()) @map("order_date")
+  subtotalAmount  Decimal            @default(0) @map("subtotal_amount") @db.Decimal(14, 2)
+  taxRate         Decimal            @default(18) @map("tax_rate") @db.Decimal(5, 2)
+  taxAmount       Decimal            @default(0) @map("tax_amount") @db.Decimal(14, 2)
+  totalAmount     Decimal            @default(0) @map("total_amount") @db.Decimal(14, 2)
+  paidAmount      Decimal            @default(0) @map("paid_amount") @db.Decimal(14, 2)
+  balanceDue      Decimal            @map("balance_due") @db.Decimal(14, 2)
+  paymentStatus   OrderPaymentStatus @default(UNPAID) @map("payment_status")
+  dispatchNotes   String?            @map("dispatch_notes")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+
+  party              Party               @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  items              OrderItem[]
+  paymentAllocations PaymentAllocation[]
+
+  @@index([tenant_id, orderNumber])
+  @@index([tenant_id, partyId])
+  @@index([tenant_id, paymentStatus])
+  @@index([tenant_id, orderDate(sort: Desc)])
+  @@index([tenant_id, userId])
+  @@map("orders")
+}
+
+model OrderItem {
+  id              String  @id @default(uuid()) @db.Uuid
+  legacy_mongo_id String? @unique
+  orderId         String  @map("order_id") @db.Uuid
+  productId       String? @map("product_id") @db.Uuid
+  productName     String  @map("product_name")
+  bags            Decimal @default(0) @db.Decimal(14, 4)
+  qtyPerBag       Decimal @default(0) @map("qty_per_bag") @db.Decimal(14, 4)
+  quantity        Decimal @db.Decimal(14, 4)
+  unitPrice       Decimal @map("unit_price") @db.Decimal(14, 2)
+  unit            String  @default("Pieces")
+  subtotal        Decimal @db.Decimal(14, 2)
+
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("order_items")
+}

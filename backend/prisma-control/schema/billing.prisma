@@ -1,0 +1,125 @@
+enum BillingCycle {
+  monthly
+  quarterly
+  yearly
+}
+
+enum SubscriptionPaymentStatus {
+  paid
+  pending
+  overdue
+}
+
+enum SubscriptionPaymentMode {
+  UPI
+  Bank_Transfer @map("Bank Transfer")
+  Cash
+  Card
+  Other
+}
+
+enum SubscriptionInvoicePaymentStatus {
+  paid
+  pending
+  failed
+}
+
+enum AuditAction {
+  TENANT_CREATED
+  PLAN_CHANGED
+  RENEWAL_EXTENDED
+  STATUS_CHANGED
+  IMPERSONATED
+}
+
+model Plan {
+  id              String       @id @default(uuid()) @db.Uuid
+  legacy_mongo_id String?      @unique
+  name            String       @unique
+  price           Decimal      @db.Decimal(14, 2)
+  billing_cycle   BillingCycle @default(monthly)
+  max_users       Int          @default(5)
+  features        String[]     @default([])
+  is_active       Boolean      @default(true)
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+model Subscription {
+  id                String                    @id @default(uuid()) @db.Uuid
+  legacy_mongo_id   String?                   @unique
+  tenant_id         String                    @db.Uuid
+  plan_id           String                    @db.Uuid
+  amount_paid       Decimal                   @default(0) @db.Decimal(14, 2)
+  start_date        DateTime                  @default(now())
+  renewal_date      DateTime
+  grace_period_days Int                       @default(3)
+  addon_extra_seats Int                       @default(0)
+  billing_cycle     BillingCycle              @default(monthly)
+  payment_status    SubscriptionPaymentStatus @default(paid)
+  payment_mode      SubscriptionPaymentMode   @default(UPI)
+  transaction_ref   String                    @default("")
+  notes             String                    @default("")
+  createdAt         DateTime                  @default(now()) @map("created_at")
+  updatedAt         DateTime                  @updatedAt @map("updated_at")
+
+  tenant               Tenant                @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  plan                 Plan                  @relation(fields: [plan_id], references: [id], onDelete: Restrict)
+  subscriptionInvoices SubscriptionInvoice[]
+
+  @@index([tenant_id, renewal_date(sort: Desc)])
+  @@index([renewal_date])
+  @@map("subscriptions")
+}
+
+model SubscriptionInvoice {
+  id              String                           @id @default(uuid()) @db.Uuid
+  legacy_mongo_id String?                          @unique
+  invoice_number  String                           @unique
+  tenant_id       String                           @db.Uuid
+  subscription_id String?                          @db.Uuid
+  plan_name       String
+  billing_cycle   BillingCycle                     @default(monthly)
+  subtotal        Decimal                          @default(0) @db.Decimal(14, 2)
+  cgst_amount     Decimal                          @default(0) @db.Decimal(14, 2)
+  sgst_amount     Decimal                          @default(0) @db.Decimal(14, 2)
+  igst_amount     Decimal                          @default(0) @db.Decimal(14, 2)
+  total_amount    Decimal                          @default(0) @db.Decimal(14, 2)
+  gstin_customer  String                           @default("")
+  state_code      String                           @default("27")
+  sac_code        String                           @default("998314")
+  payment_status  SubscriptionInvoicePaymentStatus @default(paid)
+  payment_mode    String                           @default("UPI")
+  payment_ref     String                           @default("")
+  issued_at       DateTime                         @default(now())
+  createdAt       DateTime                         @default(now()) @map("created_at")
+  updatedAt       DateTime                         @updatedAt @map("updated_at")
+
+  tenant       Tenant        @relation(fields: [tenant_id], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscription_id], references: [id], onDelete: SetNull)
+
+  @@index([tenant_id, issued_at(sort: Desc)])
+  @@map("subscription_invoices")
+}
+
+model AdminAuditLog {
+  id              String      @id @default(uuid()) @db.Uuid
+  legacy_mongo_id String?     @unique
+  admin_id        String?     @db.Uuid
+  admin_email     String      @default("")
+  tenant_id       String?     @db.Uuid
+  action          AuditAction
+  details         Json        @default("{}") @db.JsonB
+  timestamp       DateTime    @default(now())
+
+  admin  User?   @relation(fields: [admin_id], references: [id], onDelete: SetNull)
+  tenant Tenant? @relation(fields: [tenant_id], references: [id], onDelete: SetNull)
+
+  @@index([tenant_id, timestamp(sort: Desc)])
+  @@index([timestamp])
+  @@map("admin_audit_logs")
+}

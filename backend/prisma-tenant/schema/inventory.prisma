@@ -1,0 +1,49 @@
+model Product {
+  id              String   @id @default(uuid()) @db.Uuid
+  legacy_mongo_id String?  @unique
+  userId          String?  @map("user_id") @db.Uuid
+  tenant_id       String?  @db.Uuid
+  productName     String   @map("product_name")
+  sku             String
+  category        String   @default("Finished Goods")
+  unit            String   @default("Pieces")
+  stockQuantity   Decimal  @default(0) @map("stock_quantity") @db.Decimal(14, 4)
+  unitPrice       Decimal  @map("unit_price") @db.Decimal(14, 2)
+  minStockLevel   Decimal  @default(10) @map("min_stock_level") @db.Decimal(14, 4)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  orderItems OrderItem[]
+
+  @@index([tenant_id, productName])
+  @@index([tenant_id, sku])
+  @@index([tenant_id, userId])
+  @@map("products")
+}
+
+model RawMaterial {
+  id              String    @id @default(uuid()) @db.Uuid
+  legacy_mongo_id String?   @unique
+  userId          String?   @map("user_id") @db.Uuid
+  tenant_id       String?   @db.Uuid
+  materialName    String    @map("material_name")
+  category        String    @default("Steel & Metals")
+  vendorId        String    @map("vendor_id") @db.Uuid
+  batchNumber     String    @map("batch_number")
+  unit            String    @default("Kg")
+  quantityInStock Decimal   @default(0) @map("quantity_in_stock") @db.Decimal(14, 4)
+  unitPrice       Decimal   @map("unit_price") @db.Decimal(14, 2)
+  receivedDate    DateTime  @default(now()) @map("received_date")
+  expiryDate      DateTime? @map("expiry_date")
+  notes           String?
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  vendor Party @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+
+  @@index([tenant_id, materialName])
+  @@index([tenant_id, batchNumber])
+  @@index([tenant_id, vendorId])
+  @@index([tenant_id, userId])
+  @@map("raw_materials")
+}
