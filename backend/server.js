@@ -7,10 +7,55 @@ const { startRenewalCron } = require('./services/renewalEngine');
 
 dotenv.config();
 
+if (
+  process.env.NODE_ENV === 'production' &&
+  !(process.env.JWT_SECRET && String(process.env.JWT_SECRET).trim())
+) {
+  console.error('[Startup Fatal]: JWT_SECRET environment variable must be configured in production.');
+  process.exit(1);
+}
+
 const app = express();
 
+const parseAllowedOrigins = () => {
+  const envOrigins = (process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  const devOrigins =
+    process.env.NODE_ENV !== 'production'
+      ? ['http://localhost:3030', 'http://127.0.0.1:3030', 'http://localhost:5173', 'http://127.0.0.1:5173']
+      : [];
+  return new Set([...envOrigins, ...devOrigins]);
+};
+
+const allowedOrigins = parseAllowedOrigins();
+
 // Middleware
-app.use(cors());
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const cleanOrigin = origin.trim().replace(/\/+$/, '');
+      if (allowedOrigins.has(cleanOrigin)) {
+        return callback(null, true);
+      }
+      if (process.env.NODE_ENV !== 'production' && !process.env.CORS_ORIGIN) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS origin blocked: ${cleanOrigin}`));
+    },
+    credentials: true,
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'x-impersonate-tenant',
+      'x-staff-id',
+      'x-staff-name',
+      'x-staff-role',
+    ],
+  })
+);
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -73,7 +118,7 @@ app.use((err, req, res, next) => {
 });
 
 const startServer = (port) => {
-  const server = app.listen(port, () => {
+  const server = app.listen(port, '0.0.0.0', () => {
     console.log(`==================================================`);
     console.log(`🚀 Manufacturing ERP Backend API Server Running`);
     console.log(`📍 Endpoint: http://localhost:${port}`);
@@ -81,12 +126,13 @@ const startServer = (port) => {
   });
 
   server.on('error', (err) => {
-    if (err.code === 'EADDRINUSE') {
+    if (err.code === 'EADDRINUSE' && process.env.NODE_ENV !== 'production') {
       const nextPort = Number(port) + 1;
       console.warn(`[Port Conflict]: Port ${port} is in use, retrying on port ${nextPort}...`);
       startServer(nextPort);
     } else {
       console.error('[Server Error]:', err);
+      if (process.env.NODE_ENV === 'production') process.exit(1);
     }
   });
 };

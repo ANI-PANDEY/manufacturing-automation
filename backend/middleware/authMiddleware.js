@@ -18,6 +18,13 @@ const normalizeRole = (role) => {
  */
 const protect = async (req, res, next) => {
   try {
+    if (process.env.NODE_ENV === 'production' && !(process.env.JWT_SECRET && String(process.env.JWT_SECRET).trim())) {
+      return res.status(500).json({
+        success: false,
+        message: 'Server configuration error: JWT_SECRET is missing in production.',
+      });
+    }
+
     let token = null;
 
     if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {

@@ -26,7 +26,13 @@ const formatAuthRole = (role) => {
   return role || 'tenant_admin';
 };
 
-const getJwtSecret = () => process.env.JWT_SECRET || 'erp_secret_key_2026';
+const getJwtSecret = () => {
+  const secret = process.env.JWT_SECRET && String(process.env.JWT_SECRET).trim();
+  if (process.env.NODE_ENV === 'production' && !secret) {
+    throw new Error('FATAL: JWT_SECRET must be set in production.');
+  }
+  return secret || 'erp_secret_key_2026';
+};
 
 const generateSessionToken = (user) => {
   const userId = user.id || user._id;
