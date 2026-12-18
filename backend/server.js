@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
 const { checkPostgresHealth, disconnectPostgres } = require('./config/db');
+const { getClusterStats } = require('./config/clusterManager');
 const { ensureDefaultAdmin } = require('./controllers/authController');
 const { startRenewalCron } = require('./services/renewalEngine');
 
@@ -104,6 +105,7 @@ app.get('/api/health', async (req, res) => {
     status: pgHealth.connected ? 'OK' : 'DEGRADED',
     service: 'Manufacturing ERP API',
     database: pgHealth,
+    clusters: getClusterStats(),
     timestamp: new Date().toISOString(),
   });
 });
@@ -117,6 +119,8 @@ app.use((err, req, res, next) => {
   });
 });
 
+let activeServer = null;
+
 const startServer = (port) => {
   const server = app.listen(port, '0.0.0.0', () => {
     console.log(`==================================================`);
@@ -124,6 +128,7 @@ const startServer = (port) => {
     console.log(`📍 Endpoint: http://localhost:${port}`);
     console.log(`==================================================`);
   });
+  activeServer = server;
 
   server.on('error', (err) => {
     if (err.code === 'EADDRINUSE' && process.env.NODE_ENV !== 'production') {
@@ -137,15 +142,16 @@ const startServer = (port) => {
   });
 };
 
-process.on('SIGINT', async () => {
+const shutdownGracefully = async () => {
+  if (activeServer) {
+    await new Promise((resolve) => activeServer.close(() => resolve()));
+  }
   await disconnectPostgres();
   process.exit(0);
-});
+};
 
-process.on('SIGTERM', async () => {
-  await disconnectPostgres();
-  process.exit(0);
-});
+process.on('SIGINT', shutdownGracefully);
+process.on('SIGTERM', shutdownGracefully);
 
 const PORT = process.env.PORT || 5000;
 startServer(PORT);
