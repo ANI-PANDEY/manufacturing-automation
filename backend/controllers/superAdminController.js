@@ -222,8 +222,31 @@ exports.createTenant = async (req, res) => {
     const safeMode = ['SHARED', 'SCHEMA_PER_TENANT', 'SCHEMA', 'DEDICATED_DB'].includes(normalizedMode)
       ? normalizedMode
       : 'SCHEMA_PER_TENANT';
-    const encryptedDedicatedUrl =
-      safeMode === 'DEDICATED_DB' && dedicated_db_url ? encryptSecret(String(dedicated_db_url).trim()) : null;
+
+    let rawDedicatedUrl = null;
+    let encryptedDedicatedUrl = null;
+    if (safeMode === 'DEDICATED_DB') {
+      rawDedicatedUrl = dedicated_db_url ? String(dedicated_db_url).trim() : '';
+      if (!rawDedicatedUrl) {
+        return res.status(400).json({
+          success: false,
+          message: 'dedicated_db_url is required when cluster_mode is DEDICATED_DB.',
+        });
+      }
+      try {
+        const parsedDedicated = new URL(rawDedicatedUrl);
+        if (!['postgres:', 'postgresql:'].includes(parsedDedicated.protocol)) {
+          throw new Error('Unsupported protocol');
+        }
+      } catch (_) {
+        return res.status(400).json({
+          success: false,
+          message: 'Invalid dedicated_db_url format. Expected a valid postgresql:// URL.',
+        });
+      }
+      encryptedDedicatedUrl = encryptSecret(rawDedicatedUrl);
+    }
+
     const schemaName = buildTenantSchemaName(company_name);
 
     const salt = generateSalt();
@@ -298,9 +321,9 @@ exports.createTenant = async (req, res) => {
       return { tenant: createdTenant, subscription: createdSub, user: createdUser };
     });
 
-    if (safeMode === 'SCHEMA_PER_TENANT' || safeMode === 'SCHEMA') {
+    if (safeMode === 'SCHEMA_PER_TENANT' || safeMode === 'SCHEMA' || safeMode === 'DEDICATED_DB') {
       try {
-        await provisionTenantSchema(schemaName);
+        await provisionTenantSchema(schemaName, safeMode === 'DEDICATED_DB' ? { databaseUrl: rawDedicatedUrl } : {});
       } catch (provErr) {
         await controlPrisma.user.delete({ where: { id: user.id } }).catch(() => {});
         await controlPrisma.tenant.delete({ where: { id: tenant.id } }).catch(() => {});

@@ -235,9 +235,10 @@ export const AuthProvider = ({ children }) => {
         const { token: newToken, user: userData } = res.data;
         localStorage.setItem('erp_token', newToken);
         localStorage.setItem('erp_user_backup', JSON.stringify(userData));
-        // Clear any stale impersonation on fresh login
+        // Clear any stale impersonation or staff session on fresh login
         localStorage.removeItem('erp_impersonate_tenant_id');
         localStorage.removeItem('erp_impersonate_tenant');
+        localStorage.removeItem('erp_active_staff');
         setImpersonatedTenant(null);
         setToken(newToken);
         setUser(userData);
@@ -308,7 +309,7 @@ export const AuthProvider = ({ children }) => {
       if (isSupabaseConfigured && supabase) {
         const { data, error } = await supabase.auth.signUp({
           email: cleanEmail,
-          password,
+          password: userData.password,
           options: {
             data: {
               full_name: payload.name,
@@ -342,32 +343,25 @@ export const AuthProvider = ({ children }) => {
         const { token: newToken, user: newUserData } = res.data;
         localStorage.setItem('erp_token', newToken);
         localStorage.setItem('erp_user_backup', JSON.stringify(newUserData));
+        localStorage.removeItem('erp_impersonate_tenant_id');
+        localStorage.removeItem('erp_impersonate_tenant');
+        localStorage.removeItem('erp_active_staff');
+        setImpersonatedTenant(null);
         setToken(newToken);
         setUser(newUserData);
         setIsAuthenticated(true);
         setLoading(false);
-        return { success: true };
+        return { success: true, user: newUserData, redirectTo: getPostLoginRoute(newUserData) };
       } else {
         setLoading(false);
         return { success: false, message: res.data?.message || 'Registration failed' };
       }
     } catch (err) {
-      // Local registration fallback if server is offline
-      const fallbackUser = {
-        id: `usr_${Date.now()}`,
-        name: payload.name,
-        email: payload.email,
-        role: payload.role || 'ADMIN',
-        companyName: payload.companyName || 'Sahajo Enterprise',
-      };
-      const fallbackToken = `offline_token_${Date.now()}`;
-      localStorage.setItem('erp_token', fallbackToken);
-      localStorage.setItem('erp_user_backup', JSON.stringify(fallbackUser));
-      setToken(fallbackToken);
-      setUser(fallbackUser);
-      setIsAuthenticated(true);
       setLoading(false);
-      return { success: true };
+      const errMsg =
+        err.response?.data?.message ||
+        'Cannot reach server to create your account. Please make sure the backend is running and try again.';
+      return { success: false, message: errMsg };
     }
   };
 
