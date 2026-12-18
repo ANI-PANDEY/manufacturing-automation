@@ -2,7 +2,6 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-
 
 /**
  * Validates whether a value is a valid RFC-4122 UUID string.
- * Replaces mongoose.Types.ObjectId.isValid across controllers and middleware.
  */
 const isValidUuid = (val) => {
   if (typeof val !== 'string') return false;
