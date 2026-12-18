@@ -1,4 +1,5 @@
-const { basePrisma } = require('../config/db');
+const { controlPrisma, getTenantPrisma } = require('../config/clusterManager');
+const { sanitizeTenantForResponse } = require('../utils/cryptoUtils');
 const { getUserFromToken } = require('../controllers/authController');
 const { checkTenantAccessStatus } = require('../services/renewalEngine');
 const { isValidUuid, mapRecord } = require('../utils/prismaHelpers');
@@ -13,8 +14,9 @@ const normalizeRole = (role) => {
 };
 
 /**
- * Authentication & Multi-Tenant Isolation Middleware
- * Validates JWT/session token, enforces tenant_id isolation, and supports Super Admin impersonation.
+ * Authentication & Multi-Cluster Tenant Isolation Middleware.
+ * Resolves user/tenant metadata strictly from control_plane and binds the tenant's isolated PrismaClient
+ * into AsyncLocalStorage for downstream data-plane routes.
  */
 const protect = async (req, res, next) => {
   try {
@@ -76,14 +78,14 @@ const protect = async (req, res, next) => {
       });
     }
 
-    // Hydrate User from PostgreSQL (supports both Supabase JWT email lookup and local session tokens)
+    // Hydrate User strictly from control_plane (never trust schema_name in JWT)
     let dbUser = null;
     if (decoded.isSupabaseJwt && decoded.email) {
-      dbUser = await basePrisma.user.findUnique({
+      dbUser = await controlPrisma.user.findUnique({
         where: { email: String(decoded.email).toLowerCase().trim() },
       });
     } else if (isValidUuid(String(decoded.id))) {
-      dbUser = await basePrisma.user.findUnique({
+      dbUser = await controlPrisma.user.findUnique({
         where: { id: String(decoded.id) },
       });
     }
@@ -127,41 +129,27 @@ const protect = async (req, res, next) => {
 
     let resolvedTenant = null;
     if (role === 'super_admin' && req.isImpersonating && validTenantId) {
-      const impersonatedTenant = await basePrisma.tenant.findUnique({ where: { id: validTenantId } });
+      const impersonatedTenant = await controlPrisma.tenant.findUnique({ where: { id: validTenantId } });
       if (!impersonatedTenant) {
         return res.status(404).json({
           success: false,
           message: 'Impersonated tenant not found.',
         });
       }
-      resolvedTenant = mapRecord(impersonatedTenant);
+      resolvedTenant = sanitizeTenantForResponse(mapRecord(impersonatedTenant));
     }
 
-    // Resolve OrgMember RBAC profile if applicable
-    let orgMember = null;
-    if (validTenantId) {
-      const orClauses = [];
-      if (isValidUuid(String(decoded.id))) {
-        orClauses.push({ user_id: String(decoded.id) });
-      }
-      if (decoded.email) {
-        orClauses.push({ email: String(decoded.email).toLowerCase().trim() });
-      }
-      if (orClauses.length > 0) {
-        orgMember = await basePrisma.orgMember.findFirst({
-          where: {
-            tenant_id: validTenantId,
-            OR: orClauses,
-          },
-        });
-      }
-
-      if (role === 'staff' && orgMember && !orgMember.is_active) {
-        return res.status(403).json({
-          success: false,
-          message: 'Your staff access has been deactivated by your organization admin.',
-        });
-      }
+    // Super Admin accessing tenant data routes without explicit impersonation is rejected
+    if (
+      role === 'super_admin' &&
+      !validTenantId &&
+      !req.originalUrl.startsWith('/api/super-admin') &&
+      !req.originalUrl.startsWith('/api/auth')
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Super Admin must impersonate a tenant to access tenant workspace data.',
+      });
     }
 
     req.user = {
@@ -171,23 +159,16 @@ const protect = async (req, res, next) => {
       role,
       tenant_id: validTenantId,
       tenantId: validTenantId,
-      ...(orgMember
-        ? {
-            memberId: String(orgMember.id),
-            memberRole: orgMember.role,
-            custom_permissions: orgMember.custom_permissions,
-          }
-        : {}),
     };
     req.userId = String(decoded.id);
     req.tenantId = validTenantId;
     req.tenant = resolvedTenant;
 
-    // Enforce subscription lock for non-super-admin users (allow /api/auth/me so frontend can read status)
+    // Enforce subscription lock BEFORE resolving data-plane client for non-super-admin users
     if (role !== 'super_admin' && validTenantId && !req.originalUrl.startsWith('/api/auth')) {
       const access = await checkTenantAccessStatus(validTenantId);
       if (access.tenant) {
-        req.tenant = access.tenant;
+        req.tenant = sanitizeTenantForResponse(access.tenant);
       }
       if (!access.allowed) {
         return res.status(403).json({
@@ -198,16 +179,57 @@ const protect = async (req, res, next) => {
             access.status === 'suspended'
               ? 'Your organization account has been suspended. Please contact support.'
               : 'Your subscription has expired. Please renew your plan to continue.',
-          tenant: access.tenant,
+          tenant: req.tenant,
           subscription: access.subscription,
         });
       }
     } else if (validTenantId && !req.tenant) {
-      const tenantRow = await basePrisma.tenant.findUnique({ where: { id: validTenantId } });
+      const tenantRow = await controlPrisma.tenant.findUnique({ where: { id: validTenantId } });
       if (tenantRow) {
-        req.tenant = mapRecord(tenantRow);
+        req.tenant = sanitizeTenantForResponse(mapRecord(tenantRow));
       }
     }
+
+    // Bind isolated @prisma/tenant-client for downstream tenant data-plane handlers
+    let tenantPrisma = null;
+    if (validTenantId) {
+      tenantPrisma = await getTenantPrisma(validTenantId, {
+        role,
+        impersonateTenantId: req.isImpersonating ? validTenantId : null,
+      });
+
+      // Resolve OrgMember RBAC profile inside the tenant's isolated data-plane schema
+      const orClauses = [];
+      if (isValidUuid(String(decoded.id))) {
+        orClauses.push({ user_id: String(decoded.id) });
+      }
+      if (decoded.email) {
+        orClauses.push({ email: String(decoded.email).toLowerCase().trim() });
+      }
+      if (orClauses.length > 0) {
+        const orgMember = await tenantPrisma.orgMember.findFirst({
+          where: {
+            tenant_id: validTenantId,
+            OR: orClauses,
+          },
+        });
+
+        if (role === 'staff' && orgMember && !orgMember.is_active) {
+          return res.status(403).json({
+            success: false,
+            message: 'Your staff access has been deactivated by your organization admin.',
+          });
+        }
+
+        if (orgMember) {
+          req.user.memberId = String(orgMember.id);
+          req.user.memberRole = orgMember.role;
+          req.user.custom_permissions = orgMember.custom_permissions;
+        }
+      }
+    }
+
+    req.tenantPrisma = tenantPrisma;
 
     const isDemoAdmin =
       !req.isImpersonating &&
@@ -224,7 +246,7 @@ const protect = async (req, res, next) => {
       req.userFilter = { userId: String(decoded.id) };
     }
 
-    return runWithTenant(validTenantId, () => next());
+    return runWithTenant(validTenantId, tenantPrisma, () => next());
   } catch (error) {
     console.error('[Auth Middleware Error]:', error);
     return res.status(401).json({

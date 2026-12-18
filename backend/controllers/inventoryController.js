@@ -1,4 +1,4 @@
-const { basePrisma } = require('../config/db');
+const { tenantDb } = require('../config/db');
 const {
   isValidUuid,
   toNumber,
@@ -70,7 +70,7 @@ const inwardRawMaterial = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Vendor party not found' });
     }
 
-    const vendor = await basePrisma.party.findFirst({
+    const vendor = await tenantDb.party.findFirst({
       where: buildTenantWhere(req, { id: String(vendorId).trim() }),
     });
 
@@ -88,7 +88,7 @@ const inwardRawMaterial = async (req, res) => {
         ? new Date(expiryDate)
         : null;
 
-    const rawMaterial = await basePrisma.rawMaterial.create({
+    const rawMaterial = await tenantDb.rawMaterial.create({
       data: {
         userId,
         tenant_id,
@@ -136,7 +136,7 @@ const getRawMaterials = async (req, res) => {
       extra.OR = searchOr;
     }
 
-    const rawMaterials = await basePrisma.rawMaterial.findMany({
+    const rawMaterials = await tenantDb.rawMaterial.findMany({
       where: buildTenantWhere(req, extra),
       include: {
         vendor: { select: VENDOR_SELECT },
@@ -169,7 +169,7 @@ const getProducts = async (req, res) => {
       extra.OR = searchOr;
     }
 
-    const products = await basePrisma.product.findMany({
+    const products = await tenantDb.product.findMany({
       where: buildTenantWhere(req, extra),
       orderBy: { productName: 'asc' },
     });
@@ -224,12 +224,12 @@ const createProduct = async (req, res) => {
     const skuUpper = String(sku).trim().toUpperCase();
     const { tenant_id, userId } = resolveActorIds(req);
 
-    const existing = await basePrisma.product.findFirst({
+    const existing = await tenantDb.product.findFirst({
       where: buildTenantWhere(req, { sku: skuUpper }),
     });
 
     if (existing) {
-      const updated = await basePrisma.$transaction((tx) =>
+      const updated = await tenantDb.$transaction((tx) =>
         tx.product.update({
           where: { id: existing.id },
           data: {
@@ -241,7 +241,7 @@ const createProduct = async (req, res) => {
       return res.json({ success: true, message: 'Product stock updated', product: mapRecord(updated) });
     }
 
-    const product = await basePrisma.product.create({
+    const product = await tenantDb.product.create({
       data: {
         userId,
         tenant_id,
@@ -291,7 +291,7 @@ const restockProduct = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Product not found' });
     }
 
-    const outcome = await basePrisma.$transaction(async (tx) => {
+    const outcome = await tenantDb.$transaction(async (tx) => {
       const product = await tx.product.findFirst({
         where: buildTenantWhere(req, { id: String(productId).trim() }),
       });
@@ -364,7 +364,7 @@ const restockRawMaterial = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Raw material batch not found' });
     }
 
-    const outcome = await basePrisma.$transaction(async (tx) => {
+    const outcome = await tenantDb.$transaction(async (tx) => {
       const rm = await tx.rawMaterial.findFirst({
         where: buildTenantWhere(req, { id: String(targetId).trim() }),
       });
@@ -424,7 +424,7 @@ const deleteProduct = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Product not found' });
     }
 
-    const result = await basePrisma.product.deleteMany({
+    const result = await tenantDb.product.deleteMany({
       where: buildTenantWhere(req, { id: String(id).trim() }),
     });
 
@@ -455,7 +455,7 @@ const deleteRawMaterial = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Raw material batch not found' });
     }
 
-    const result = await basePrisma.rawMaterial.deleteMany({
+    const result = await tenantDb.rawMaterial.deleteMany({
       where: buildTenantWhere(req, { id: String(id).trim() }),
     });
 
@@ -527,7 +527,7 @@ const bulkUploadProducts = async (req, res) => {
       const minStockLevel =
         item.minStockLevel !== undefined && !isNaN(Number(item.minStockLevel)) ? Number(item.minStockLevel) : 10;
 
-      const outcome = await basePrisma.$transaction(async (tx) => {
+      const outcome = await tenantDb.$transaction(async (tx) => {
         const existing = await tx.product.findFirst({
           where: buildTenantWhere(req, {
             OR: [{ sku }, { productName: { equals: productName, mode: 'insensitive' } }],
@@ -640,7 +640,7 @@ const bulkImportRawMaterials = async (req, res) => {
       const receivedDate = row.receivedDate ? new Date(row.receivedDate) : new Date();
       const notes = row.notes ? String(row.notes).trim() : 'Imported from historical register / Excel';
 
-      const newRm = await basePrisma.$transaction(async (tx) => {
+      const newRm = await tenantDb.$transaction(async (tx) => {
         let vendor = null;
         const rawVendor = row.vendorName || row.vendor || row.supplier || row.vendorId;
         if (rawVendor) {

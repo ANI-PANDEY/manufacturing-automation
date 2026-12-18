@@ -1,4 +1,5 @@
-const { basePrisma } = require('../config/db');
+const { tenantDb } = require('../config/db');
+const { getCurrentTenantPrisma } = require('../utils/tenantContext');
 const { isValidUuid, mapRecord } = require('../utils/prismaHelpers');
 
 const VALID_CATEGORIES = new Set(['billing', 'team', 'inventory', 'approval', 'system']);
@@ -22,7 +23,7 @@ const createNotification = async ({
 
     const cleanCategory = VALID_CATEGORIES.has(category) ? category : 'system';
     const cleanPriority = VALID_PRIORITIES.has(priority) ? priority : 'medium';
-    const client = tx || basePrisma;
+    const client = tx || getCurrentTenantPrisma() || tenantDb;
 
     const created = await client.notification.create({
       data: {

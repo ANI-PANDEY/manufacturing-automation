@@ -1,4 +1,4 @@
-const { basePrisma } = require('../config/db');
+const { tenantDb } = require('../config/db');
 const {
   isValidUuid,
   toNumber,
@@ -86,7 +86,7 @@ const createOrder = async (req, res) => {
     const parsedOrderDate = parseOptionalDate(orderDate, new Date());
     const cleanNotes = resolvedNotes ? String(resolvedNotes).trim() : '';
 
-    const newOrderData = await basePrisma.$transaction(async (tx) => {
+    const newOrderData = await tenantDb.$transaction(async (tx) => {
       const party = await tx.party.findFirst({
         where: buildTenantWhere(req, { id: String(resolvedPartyId).trim() }),
       });
@@ -327,7 +327,7 @@ const getOrders = async (req, res) => {
       ];
     }
 
-    const orders = await basePrisma.order.findMany({
+    const orders = await tenantDb.order.findMany({
       where: buildTenantWhere(req, extra),
       include: {
         party: { select: PARTY_SUMMARY_SELECT },
@@ -354,7 +354,7 @@ const getOrderById = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Order invoice not found' });
     }
 
-    const order = await basePrisma.order.findFirst({
+    const order = await tenantDb.order.findFirst({
       where: buildTenantWhere(req, { id: String(id).trim() }),
       include: {
         party: true,
@@ -383,7 +383,7 @@ const deleteOrder = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Order invoice not found' });
     }
 
-    const orderNumber = await basePrisma.$transaction(async (tx) => {
+    const orderNumber = await tenantDb.$transaction(async (tx) => {
       const targetOrder = await tx.order.findFirst({
         where: buildTenantWhere(req, { id: String(id).trim() }),
         include: { items: true },
@@ -566,7 +566,7 @@ const bulkImportOrders = async (req, res) => {
         ];
       }
 
-      const createdOrder = await basePrisma.$transaction(async (tx) => {
+      const createdOrder = await tenantDb.$transaction(async (tx) => {
         let party = null;
         if (isValidUuid(partySearchStr)) {
           party = await tx.party.findFirst({

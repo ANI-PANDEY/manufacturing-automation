@@ -1,8 +1,9 @@
-const { basePrisma } = require('../config/db');
+const { controlPrisma, invalidateTenantClusterCache } = require('../config/clusterManager');
+const { sanitizeTenantForResponse } = require('../utils/cryptoUtils');
 const { isValidUuid, mapRecord, toNumber } = require('../utils/prismaHelpers');
 
 /**
- * Automated Renewal Status Engine
+ * Automated Renewal Status Engine (Control-Plane)
  * Evaluates all active/trial/expiring_soon subscriptions:
  * - If 0 <= (renewal_date - today) <= 7 days -> tenant.status = 'expiring_soon'
  * - If today > renewal_date -> tenant.status = 'expired', subscription.payment_status = 'overdue'
@@ -13,12 +14,12 @@ const evaluateSubscriptions = async () => {
   let updatedCount = 0;
 
   try {
-    const tenants = await basePrisma.tenant.findMany({
+    const tenants = await controlPrisma.tenant.findMany({
       where: { status: { not: 'suspended' } },
     });
 
     for (const tenant of tenants) {
-      const latestSub = await basePrisma.subscription.findFirst({
+      const latestSub = await controlPrisma.subscription.findFirst({
         where: { tenant_id: tenant.id },
         orderBy: { renewal_date: 'desc' },
       });
@@ -31,7 +32,7 @@ const evaluateSubscriptions = async () => {
         const ops = [];
         if (tenant.status !== 'expired') {
           ops.push(
-            basePrisma.tenant.update({
+            controlPrisma.tenant.update({
               where: { id: tenant.id },
               data: { status: 'expired' },
             })
@@ -40,29 +41,32 @@ const evaluateSubscriptions = async () => {
         }
         if (latestSub.payment_status !== 'overdue') {
           ops.push(
-            basePrisma.subscription.update({
+            controlPrisma.subscription.update({
               where: { id: latestSub.id },
               data: { payment_status: 'overdue' },
             })
           );
         }
         if (ops.length > 0) {
-          await basePrisma.$transaction(ops);
+          await controlPrisma.$transaction(ops);
+          await invalidateTenantClusterCache(tenant.id);
         }
       } else if (daysRemaining >= 0 && daysRemaining <= 7) {
         if (tenant.status !== 'expiring_soon') {
-          await basePrisma.tenant.update({
+          await controlPrisma.tenant.update({
             where: { id: tenant.id },
             data: { status: 'expiring_soon' },
           });
+          await invalidateTenantClusterCache(tenant.id);
           updatedCount++;
         }
       } else if (daysRemaining > 7 && tenant.status === 'expiring_soon') {
         const nextStatus = toNumber(latestSub.amount_paid) > 0 ? 'active' : 'trial';
-        await basePrisma.tenant.update({
+        await controlPrisma.tenant.update({
           where: { id: tenant.id },
           data: { status: nextStatus },
         });
+        await invalidateTenantClusterCache(tenant.id);
         updatedCount++;
       }
     }
@@ -78,7 +82,7 @@ const evaluateSubscriptions = async () => {
 };
 
 /**
- * Evaluate a single tenant's subscription status on login / auth check
+ * Evaluate a single tenant's subscription status on login / auth check (Control-Plane)
  */
 const checkTenantAccessStatus = async (tenantId) => {
   if (!tenantId || !isValidUuid(String(tenantId))) {
@@ -88,7 +92,7 @@ const checkTenantAccessStatus = async (tenantId) => {
   const now = new Date();
   const msPerDay = 86400000;
 
-  let tenant = await basePrisma.tenant.findUnique({
+  let tenant = await controlPrisma.tenant.findUnique({
     where: { id: String(tenantId) },
   });
 
@@ -96,7 +100,7 @@ const checkTenantAccessStatus = async (tenantId) => {
     return { allowed: true, status: 'active' };
   }
 
-  const sub = await basePrisma.subscription.findFirst({
+  const sub = await controlPrisma.subscription.findFirst({
     where: { tenant_id: tenant.id },
     orderBy: { renewal_date: 'desc' },
     include: { plan: true },
@@ -112,7 +116,7 @@ const checkTenantAccessStatus = async (tenantId) => {
     return {
       allowed: false,
       status: 'suspended',
-      tenant: mapRecord(tenant),
+      tenant: sanitizeTenantForResponse(mapRecord(tenant)),
       subscription: mappedSub,
     };
   }
@@ -125,37 +129,39 @@ const checkTenantAccessStatus = async (tenantId) => {
 
     if (now > graceDeadline || tenant.status === 'expired') {
       if (now > graceDeadline && tenant.status !== 'expired') {
-        await basePrisma.$transaction([
-          basePrisma.tenant.update({
+        await controlPrisma.$transaction([
+          controlPrisma.tenant.update({
             where: { id: tenant.id },
             data: { status: 'expired' },
           }),
-          basePrisma.subscription.update({
+          controlPrisma.subscription.update({
             where: { id: sub.id },
             data: { payment_status: 'overdue' },
           }),
         ]);
+        await invalidateTenantClusterCache(tenant.id);
       }
       return {
         allowed: false,
         status: 'expired',
-        tenant: mapRecord(tenant, { status: 'expired' }),
+        tenant: sanitizeTenantForResponse(mapRecord(tenant, { status: 'expired' })),
         subscription: mappedSub,
         daysRemaining,
       };
     }
 
     if (daysRemaining >= 0 && daysRemaining <= 7 && tenant.status !== 'expiring_soon') {
-      tenant = await basePrisma.tenant.update({
+      tenant = await controlPrisma.tenant.update({
         where: { id: tenant.id },
         data: { status: 'expiring_soon' },
       });
+      await invalidateTenantClusterCache(tenant.id);
     }
 
     return {
       allowed: true,
       status: tenant.status,
-      tenant: mapRecord(tenant),
+      tenant: sanitizeTenantForResponse(mapRecord(tenant)),
       subscription: mappedSub,
       daysRemaining,
     };
@@ -164,7 +170,7 @@ const checkTenantAccessStatus = async (tenantId) => {
   return {
     allowed: true,
     status: tenant.status,
-    tenant: mapRecord(tenant),
+    tenant: sanitizeTenantForResponse(mapRecord(tenant)),
     subscription: mappedSub,
   };
 };

@@ -1,5 +1,11 @@
 const crypto = require('crypto');
-const { basePrisma } = require('../config/db');
+const { tenantDb } = require('../config/db');
+const {
+  controlPrisma,
+  hydrateControlUsers,
+  invalidateTenantClusterCache,
+} = require('../config/clusterManager');
+const { sanitizeTenantForResponse } = require('../utils/cryptoUtils');
 const {
   isValidUuid,
   toNumber,
@@ -84,7 +90,7 @@ const resolveOrgId = async (req) => {
     return String(req.tenantId).trim();
   }
   if (req.userId && isValidUuid(String(req.userId))) {
-    const dbUser = await basePrisma.user.findUnique({
+    const dbUser = await controlPrisma.user.findUnique({
       where: { id: String(req.userId).trim() },
       select: { tenant_id: true },
     });
@@ -94,8 +100,8 @@ const resolveOrgId = async (req) => {
   }
   if (req.isDemoAdmin) {
     const defaultTenant =
-      (await basePrisma.tenant.findFirst({ where: { email: 'admin@sahajo.com' }, select: { id: true } })) ||
-      (await basePrisma.tenant.findFirst({ select: { id: true } }));
+      (await controlPrisma.tenant.findFirst({ where: { email: 'admin@sahajo.com' }, select: { id: true } })) ||
+      (await controlPrisma.tenant.findFirst({ select: { id: true } }));
     if (defaultTenant?.id) return String(defaultTenant.id);
   }
   return null;
@@ -111,13 +117,13 @@ exports.getMembers = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Organization context required.' });
     }
 
-    let members = await basePrisma.orgMember.findMany({
+    let members = await tenantDb.orgMember.findMany({
       where: { tenant_id: orgId },
       orderBy: { created_at: 'asc' },
     });
 
     if (members.length === 0 && req.user) {
-      const ownerMember = await basePrisma.orgMember.create({
+      const ownerMember = await tenantDb.orgMember.create({
         data: {
           tenant_id: orgId,
           user_id: req.user.id && isValidUuid(String(req.user.id)) ? String(req.user.id) : null,
@@ -132,17 +138,30 @@ exports.getMembers = async (req, res) => {
       members = [ownerMember];
     }
 
-    const latestSub = await basePrisma.subscription.findFirst({
-      where: { tenant_id: orgId },
-      orderBy: { renewal_date: 'desc' },
-      include: { plan: true },
-    });
+    const [latestSub, userMap] = await Promise.all([
+      controlPrisma.subscription.findFirst({
+        where: { tenant_id: orgId },
+        orderBy: { renewal_date: 'desc' },
+        include: { plan: true },
+      }),
+      hydrateControlUsers(members.map((m) => m.user_id)),
+    ]);
 
     const seatLimit = latestSub
       ? (latestSub.plan?.max_users || 5) + (latestSub.addon_extra_seats || 0)
       : 5;
 
-    const sanitized = members.map(sanitizeMember);
+    const sanitized = members.map((m) => {
+      const base = sanitizeMember(m);
+      const ctrlUser = m.user_id ? userMap.get(String(m.user_id)) : null;
+      if (!ctrlUser) return base;
+      return {
+        ...base,
+        email: base.email || ctrlUser.email,
+        phone: base.phone || ctrlUser.phone || '',
+        last_login_at: base.last_login_at || ctrlUser.last_login_at || null,
+      };
+    });
 
     return res.json({
       success: true,
@@ -190,52 +209,54 @@ exports.addMember = async (req, res) => {
     const cleanRole = VALID_MEMBER_ROLES.has(role) ? role : 'staff';
     const perms = custom_permissions || ROLE_PRESETS[cleanRole] || ROLE_PRESETS.staff;
 
-    const created = await basePrisma.$transaction(async (tx) => {
-      const [latestSub, activeCount, tenantDoc] = await Promise.all([
-        tx.subscription.findFirst({
-          where: { tenant_id: orgId },
-          orderBy: { renewal_date: 'desc' },
-          include: { plan: true },
-        }),
-        tx.orgMember.count({ where: { tenant_id: orgId, is_active: true } }),
-        tx.tenant.findUnique({ where: { id: orgId } }),
-      ]);
+    const [latestSub, activeCount, tenantDoc] = await Promise.all([
+      controlPrisma.subscription.findFirst({
+        where: { tenant_id: orgId },
+        orderBy: { renewal_date: 'desc' },
+        include: { plan: true },
+      }),
+      tenantDb.orgMember.count({ where: { tenant_id: orgId, is_active: true } }),
+      controlPrisma.tenant.findUnique({ where: { id: orgId } }),
+    ]);
 
-      const seatLimit = (latestSub?.plan?.max_users || 5) + (latestSub?.addon_extra_seats || 0);
-      if (activeCount >= seatLimit) {
+    const seatLimit = (latestSub?.plan?.max_users || 5) + (latestSub?.addon_extra_seats || 0);
+    if (activeCount >= seatLimit) {
+      throw new HttpError(
+        403,
+        `Seat limit reached (${activeCount}/${seatLimit}). Upgrade plan or buy extra staff seats in Billing.`
+      );
+    }
+
+    let createdUserId = null;
+    if (cleanEmail) {
+      const existingUser = await controlPrisma.user.findUnique({ where: { email: cleanEmail } });
+      if (existingUser) {
         throw new HttpError(
-          403,
-          `Seat limit reached (${activeCount}/${seatLimit}). Upgrade plan or buy extra staff seats in Billing.`
+          400,
+          `Login email ${cleanEmail} is already in use. Please choose another email or username.`
         );
       }
 
-      let createdUserId = null;
-      if (cleanEmail) {
-        const existingUser = await tx.user.findUnique({ where: { email: cleanEmail } });
-        if (existingUser) {
-          throw new HttpError(
-            400,
-            `Login email ${cleanEmail} is already in use. Please choose another email or username.`
-          );
-        }
+      const salt = generateSalt();
+      const newUser = await controlPrisma.user.create({
+        data: {
+          name: String(full_name).trim(),
+          email: cleanEmail,
+          phone: phone ? String(phone).trim() : null,
+          passwordHash: hashPassword(password, salt),
+          salt,
+          securityCodeHash: hashPassword(quick_pin ? String(quick_pin) : '1234', salt),
+          role: 'staff',
+          tenant_id: orgId,
+          companyName: tenantDoc?.company_name || 'Sahajo Enterprise',
+        },
+      });
+      createdUserId = newUser.id;
+    }
 
-        const salt = generateSalt();
-        const newUser = await tx.user.create({
-          data: {
-            name: String(full_name).trim(),
-            email: cleanEmail,
-            passwordHash: hashPassword(password, salt),
-            salt,
-            securityCodeHash: hashPassword(quick_pin ? String(quick_pin) : '1234', salt),
-            role: 'staff',
-            tenant_id: orgId,
-            companyName: tenantDoc?.company_name || 'Sahajo Enterprise',
-          },
-        });
-        createdUserId = newUser.id;
-      }
-
-      return tx.orgMember.create({
+    let created;
+    try {
+      created = await tenantDb.orgMember.create({
         data: {
           tenant_id: orgId,
           user_id: createdUserId,
@@ -248,7 +269,12 @@ exports.addMember = async (req, res) => {
           is_active: true,
         },
       });
-    });
+    } catch (memberErr) {
+      if (createdUserId) {
+        await controlPrisma.user.delete({ where: { id: createdUserId } }).catch(() => {});
+      }
+      throw memberErr;
+    }
 
     await logAuditEvent({
       orgId,
@@ -295,7 +321,7 @@ exports.updateMember = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Quick PIN must be exactly 4 digits.' });
     }
 
-    const existing = await basePrisma.orgMember.findFirst({
+    const existing = await tenantDb.orgMember.findFirst({
       where: { id: String(id).trim(), tenant_id: orgId },
     });
     if (!existing) {
@@ -316,7 +342,7 @@ exports.updateMember = async (req, res) => {
     if (is_active !== undefined) updateData.is_active = Boolean(is_active);
     if (quick_pin && /^\d{4}$/.test(String(quick_pin))) updateData.quick_pin_hash = hashPin(quick_pin);
 
-    const updated = await basePrisma.orgMember.update({
+    const updated = await tenantDb.orgMember.update({
       where: { id: existing.id },
       data: updateData,
     });
@@ -354,14 +380,14 @@ exports.revokeMember = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Member not found' });
     }
 
-    const existing = await basePrisma.orgMember.findFirst({
+    const existing = await tenantDb.orgMember.findFirst({
       where: { id: String(id).trim(), tenant_id: orgId },
     });
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Member not found' });
     }
 
-    const updated = await basePrisma.orgMember.update({
+    const updated = await tenantDb.orgMember.update({
       where: { id: existing.id },
       data: { is_active: false },
     });
@@ -395,16 +421,22 @@ exports.switchStaffPin = async (req, res) => {
     }
 
     const targetHash = hashPin(pin);
-    const found = await basePrisma.orgMember.findFirst({
+    const found = await tenantDb.orgMember.findFirst({
       where: { tenant_id: orgId, quick_pin_hash: targetHash, is_active: true },
-      include: { user: { select: { id: true, role: true } } },
     });
 
-    if (!found || (found.user_id && !found.user)) {
+    if (!found) {
       return res.status(401).json({ success: false, message: 'Invalid or inactive 4-digit Staff PIN.' });
     }
 
-    const member = await basePrisma.orgMember.update({
+    if (found.user_id) {
+      const userMap = await hydrateControlUsers([found.user_id]);
+      if (!userMap.has(String(found.user_id))) {
+        return res.status(401).json({ success: false, message: 'Invalid or inactive 4-digit Staff PIN.' });
+      }
+    }
+
+    const member = await tenantDb.orgMember.update({
       where: { id: found.id },
       data: { last_login_at: new Date() },
     });
@@ -449,22 +481,22 @@ exports.getBillingOverview = async (req, res) => {
     monthStart.setHours(0, 0, 0, 0);
 
     const [tenant, rawSub, plans, invoices, seatsUsed, monthlyInvoicesUsed] = await Promise.all([
-      basePrisma.tenant.findUnique({ where: { id: orgId } }),
-      basePrisma.subscription.findFirst({
+      controlPrisma.tenant.findUnique({ where: { id: orgId } }),
+      controlPrisma.subscription.findFirst({
         where: { tenant_id: orgId },
         orderBy: { renewal_date: 'desc' },
         include: { plan: true },
       }),
-      basePrisma.plan.findMany({
+      controlPrisma.plan.findMany({
         where: { is_active: true },
         orderBy: { price: 'asc' },
       }),
-      basePrisma.subscriptionInvoice.findMany({
+      controlPrisma.subscriptionInvoice.findMany({
         where: { tenant_id: orgId },
         orderBy: { issued_at: 'desc' },
       }),
-      basePrisma.orgMember.count({ where: { tenant_id: orgId, is_active: true } }),
-      basePrisma.order.count({ where: { tenant_id: orgId, createdAt: { gte: monthStart } } }),
+      tenantDb.orgMember.count({ where: { tenant_id: orgId, is_active: true } }),
+      tenantDb.order.count({ where: { tenant_id: orgId, createdAt: { gte: monthStart } } }),
     ]);
 
     const subscription = rawSub
@@ -479,7 +511,7 @@ exports.getBillingOverview = async (req, res) => {
 
     return res.json({
       success: true,
-      organization: mapRecord(tenant),
+      organization: sanitizeTenantForResponse(mapRecord(tenant)),
       subscription,
       plans: mapRecord(plans),
       invoices: mapRecord(invoices),
@@ -526,7 +558,7 @@ exports.activateOrRenewPlan = async (req, res) => {
     const durationDays = cleanCycle === 'yearly' ? 365 : cleanCycle === 'quarterly' ? 90 : 30;
     const extraSeatPrice = extraSeats * (cleanCycle === 'yearly' ? 1990 : 199);
 
-    const { plan, newSub, invoice } = await basePrisma.$transaction(async (tx) => {
+    const { plan, newSub, invoice } = await controlPrisma.$transaction(async (tx) => {
       const tenant = await tx.tenant.findUnique({ where: { id: orgId } });
       const selectedPlan =
         plan_id && isValidUuid(String(plan_id))
@@ -618,6 +650,8 @@ exports.activateOrRenewPlan = async (req, res) => {
       return { plan: selectedPlan, newSub: createdSub, invoice: createdInv };
     });
 
+    await invalidateTenantClusterCache(orgId);
+
     await logAuditEvent({
       orgId,
       actor: getActor(req),
@@ -671,10 +705,12 @@ exports.updateOrgProfile = async (req, res) => {
     if (address !== undefined) data.address = String(address).trim();
     if (state_code !== undefined && String(state_code).trim() !== '') data.state_code = String(state_code).trim();
 
-    const updated = await basePrisma.tenant.update({
+    const updated = await controlPrisma.tenant.update({
       where: { id: orgId },
       data,
     });
+
+    await invalidateTenantClusterCache(orgId);
 
     await logAuditEvent({
       orgId,
@@ -687,7 +723,7 @@ exports.updateOrgProfile = async (req, res) => {
       ipAddress: req.ip,
     });
 
-    return res.json({ success: true, organization: mapRecord(updated) });
+    return res.json({ success: true, organization: sanitizeTenantForResponse(mapRecord(updated)) });
   } catch (err) {
     if (err.code === 'P2025') {
       return res.status(404).json({ success: false, message: 'Organization not found' });
@@ -727,7 +763,7 @@ exports.getAuditLogs = async (req, res) => {
       if (Object.keys(createdAt).length > 0) where.created_at = createdAt;
     }
 
-    const logs = await basePrisma.auditLog.findMany({
+    const logs = await tenantDb.auditLog.findMany({
       where,
       orderBy: { created_at: 'desc' },
       take: 300,
@@ -749,7 +785,7 @@ exports.getNotifications = async (req, res) => {
       return res.json({ success: true, notifications: [], unreadCount: 0 });
     }
 
-    const notifications = await basePrisma.notification.findMany({
+    const notifications = await tenantDb.notification.findMany({
       where: { tenant_id: orgId },
       orderBy: { created_at: 'desc' },
       take: 100,
@@ -771,7 +807,7 @@ exports.markNotificationRead = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Notification not found' });
     }
 
-    const result = await basePrisma.notification.updateMany({
+    const result = await tenantDb.notification.updateMany({
       where: { id: String(id).trim(), tenant_id: orgId },
       data: { is_read: true },
     });
@@ -792,7 +828,7 @@ exports.markAllNotificationsRead = async (req, res) => {
       return res.json({ success: true });
     }
 
-    await basePrisma.notification.updateMany({
+    await tenantDb.notification.updateMany({
       where: { tenant_id: orgId, is_read: false },
       data: { is_read: true },
     });
@@ -813,7 +849,7 @@ exports.getApprovals = async (req, res) => {
       return res.json({ success: true, approvals: [] });
     }
 
-    const approvals = await basePrisma.approvalRequest.findMany({
+    const approvals = await tenantDb.approvalRequest.findMany({
       where: { tenant_id: orgId },
       orderBy: { created_at: 'desc' },
       take: 100,
@@ -838,7 +874,7 @@ exports.createApprovalRequest = async (req, res) => {
     }
 
     const actor = getActor(req);
-    const approval = await basePrisma.approvalRequest.create({
+    const approval = await tenantDb.approvalRequest.create({
       data: {
         tenant_id: orgId,
         requested_by: actor.memberId && isValidUuid(String(actor.memberId)) ? String(actor.memberId).trim() : null,
@@ -876,7 +912,7 @@ exports.approveRequest = async (req, res) => {
 
     const actor = getActor(req);
 
-    const approval = await basePrisma.$transaction(async (tx) => {
+    const approval = await tenantDb.$transaction(async (tx) => {
       const existing = await tx.approvalRequest.findFirst({
         where: { id: String(id).trim(), tenant_id: orgId },
       });
@@ -981,7 +1017,7 @@ exports.rejectRequest = async (req, res) => {
     }
 
     const actor = getActor(req);
-    const existing = await basePrisma.approvalRequest.findFirst({
+    const existing = await tenantDb.approvalRequest.findFirst({
       where: { id: String(id).trim(), tenant_id: orgId },
     });
     if (!existing) {
@@ -991,7 +1027,7 @@ exports.rejectRequest = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Approval request has already been processed' });
     }
 
-    const approval = await basePrisma.approvalRequest.update({
+    const approval = await tenantDb.approvalRequest.update({
       where: { id: existing.id },
       data: {
         status: 'rejected',

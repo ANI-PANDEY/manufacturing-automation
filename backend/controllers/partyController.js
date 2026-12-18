@@ -1,4 +1,4 @@
-const { basePrisma } = require('../config/db');
+const { tenantDb } = require('../config/db');
 const {
   isValidUuid,
   toNumber,
@@ -55,7 +55,7 @@ const getParties = async (req, res) => {
     }
 
     const where = buildTenantWhere(req, extra);
-    const parties = await basePrisma.party.findMany({
+    const parties = await tenantDb.party.findMany({
       where,
       orderBy: { name: 'asc' },
     });
@@ -117,7 +117,7 @@ const createParty = async (req, res) => {
         ? round2(Number(creditLimit))
         : 500000;
 
-    const party = await basePrisma.party.create({
+    const party = await tenantDb.party.create({
       data: {
         userId,
         tenant_id,
@@ -199,7 +199,7 @@ const bulkImportParties = async (req, res) => {
         ],
       });
 
-      const saved = await basePrisma.$transaction(async (tx) => {
+      const saved = await tenantDb.$transaction(async (tx) => {
         const existing = await tx.party.findFirst({ where: matchWhere });
         if (existing) {
           const updateData = {};
@@ -321,7 +321,7 @@ const getPartyById = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Party not found' });
     }
 
-    const party = await basePrisma.party.findFirst({
+    const party = await tenantDb.party.findFirst({
       where: buildTenantWhere(req, { id }),
     });
 
@@ -362,7 +362,7 @@ const deleteParty = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Party not found' });
     }
 
-    const existing = await basePrisma.party.findFirst({
+    const existing = await tenantDb.party.findFirst({
       where: buildTenantWhere(req, { id }),
     });
     if (!existing) {
@@ -370,11 +370,11 @@ const deleteParty = async (req, res) => {
     }
 
     const [orderCount, billCount, paymentCount, txCount, rmCount] = await Promise.all([
-      basePrisma.order.count({ where: { partyId: existing.id } }),
-      basePrisma.historicalBill.count({ where: { partyId: existing.id } }),
-      basePrisma.paymentTransaction.count({ where: { partyId: existing.id } }),
-      basePrisma.transaction.count({ where: { partyId: existing.id } }),
-      basePrisma.rawMaterial.count({ where: { vendorId: existing.id } }),
+      tenantDb.order.count({ where: { partyId: existing.id } }),
+      tenantDb.historicalBill.count({ where: { partyId: existing.id } }),
+      tenantDb.paymentTransaction.count({ where: { partyId: existing.id } }),
+      tenantDb.transaction.count({ where: { partyId: existing.id } }),
+      tenantDb.rawMaterial.count({ where: { vendorId: existing.id } }),
     ]);
 
     if (orderCount > 0 || billCount > 0 || paymentCount > 0 || txCount > 0 || rmCount > 0) {
@@ -384,7 +384,7 @@ const deleteParty = async (req, res) => {
       });
     }
 
-    await basePrisma.party.deleteMany({
+    await tenantDb.party.deleteMany({
       where: buildTenantWhere(req, { id: existing.id }),
     });
 
@@ -466,7 +466,7 @@ const migrateBulkParties = async (req, res) => {
         ],
       });
 
-      const result = await basePrisma.$transaction(async (tx) => {
+      const result = await tenantDb.$transaction(async (tx) => {
         const existing = await tx.party.findFirst({ where: matchWhere });
         let savedParty = null;
         let action = 'created';
@@ -579,7 +579,7 @@ const getPartyLedgerSummary = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Party not found' });
     }
 
-    const party = await basePrisma.party.findFirst({
+    const party = await tenantDb.party.findFirst({
       where: buildTenantWhere(req, { id: partyId }),
     });
 
@@ -588,15 +588,15 @@ const getPartyLedgerSummary = async (req, res) => {
     }
 
     const [transactions, orders, payments] = await Promise.all([
-      basePrisma.transaction.findMany({
+      tenantDb.transaction.findMany({
         where: buildTenantWhere(req, { partyId: party.id }),
         orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
       }),
-      basePrisma.order.findMany({
+      tenantDb.order.findMany({
         where: buildTenantWhere(req, { partyId: party.id }),
         orderBy: { orderDate: 'asc' },
       }),
-      basePrisma.paymentTransaction.findMany({
+      tenantDb.paymentTransaction.findMany({
         where: buildTenantWhere(req, { partyId: party.id }),
         orderBy: { paymentDate: 'asc' },
       }),
@@ -746,7 +746,7 @@ const updateParty = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Party not found' });
     }
 
-    const party = await basePrisma.party.findFirst({
+    const party = await tenantDb.party.findFirst({
       where: buildTenantWhere(req, { id }),
     });
 
@@ -815,7 +815,7 @@ const updateParty = async (req, res) => {
       }
     }
 
-    const updatedParty = await basePrisma.party.update({
+    const updatedParty = await tenantDb.party.update({
       where: { id: party.id },
       data: updateData,
     });

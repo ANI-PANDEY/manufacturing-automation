@@ -1,4 +1,5 @@
-const { basePrisma } = require('../config/db');
+const { tenantDb } = require('../config/db');
+const { getCurrentTenantPrisma } = require('../utils/tenantContext');
 const { isValidUuid, mapRecord } = require('../utils/prismaHelpers');
 
 const VALID_ACTION_TYPES = new Set([
@@ -39,7 +40,7 @@ const logAuditEvent = async ({
 
     const cleanAction = VALID_ACTION_TYPES.has(actionType) ? actionType : 'UPDATE';
     const cleanEntity = VALID_ENTITY_TYPES.has(entityType) ? entityType : 'settings';
-    const client = tx || basePrisma;
+    const client = tx || getCurrentTenantPrisma() || tenantDb;
 
     const created = await client.auditLog.create({
       data: {
