@@ -1,0 +1,50 @@
+enum PartyType {
+  CUSTOMER
+  VENDOR
+  BOTH
+}
+
+enum OpeningBalanceType {
+  TO_RECEIVE
+  TO_PAY
+  RECEIVABLE
+  PAYABLE
+}
+
+enum PartyStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model Party {
+  id                 String             @id @default(uuid()) @db.Uuid
+  legacy_mongo_id    String?            @unique
+  userId             String?            @map("user_id") @db.Uuid
+  tenant_id          String?            @db.Uuid
+  name               String
+  type               PartyType          @default(CUSTOMER)
+  phone              String?
+  email              String?
+  address            String?
+  gstin              String?
+  creditLimit        Decimal            @default(0) @map("credit_limit") @db.Decimal(14, 2)
+  currentBalance     Decimal            @default(0) @map("current_balance") @db.Decimal(14, 2)
+  openingBalance     Decimal            @default(0) @map("opening_balance") @db.Decimal(14, 2)
+  openingBalanceType OpeningBalanceType @default(TO_RECEIVE) @map("opening_balance_type")
+  openingBalanceDate DateTime           @default(now()) @map("opening_balance_date")
+  status             PartyStatus        @default(ACTIVE)
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  rawMaterials        RawMaterial[]
+  orders              Order[]
+  paymentTransactions PaymentTransaction[]
+  transactions        Transaction[]
+  historicalBills     HistoricalBill[]
+
+  @@index([tenant_id, name])
+  @@index([tenant_id, gstin])
+  @@index([tenant_id, type])
+  @@index([tenant_id, userId])
+  @@map("parties")
+}

@@ -1,0 +1,127 @@
+enum PaymentMode {
+  BANK_TRANSFER
+  CHEQUE
+  CASH
+  UPI
+}
+
+enum AllocationType {
+  SPECIFIC_ORDER
+  FIFO
+}
+
+enum TransactionType {
+  OPENING_BALANCE
+  INVOICE
+  PAYMENT_RECEIVED
+  PAYMENT_MADE
+}
+
+model PaymentTransaction {
+  id              String         @id @default(uuid()) @db.Uuid
+  legacy_mongo_id String?        @unique
+  userId          String?        @map("user_id") @db.Uuid
+  tenant_id       String?        @db.Uuid
+  receiptNumber   String         @map("receipt_number")
+  partyId         String         @map("party_id") @db.Uuid
+  paymentDate     DateTime       @default(now()) @map("payment_date")
+  entryDate       DateTime       @default(now()) @map("entry_date")
+  amountPaid      Decimal        @map("amount_paid") @db.Decimal(14, 2)
+  paymentMode     PaymentMode    @default(BANK_TRANSFER) @map("payment_mode")
+  referenceNo     String         @default("") @map("reference_no")
+  allocationType  AllocationType @default(FIFO) @map("allocation_type")
+  notes           String?
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  party       Party               @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  allocations PaymentAllocation[]
+
+  @@index([tenant_id, receiptNumber])
+  @@index([tenant_id, partyId])
+  @@index([tenant_id, paymentDate(sort: Desc)])
+  @@index([tenant_id, userId])
+  @@map("payment_transactions")
+}
+
+model PaymentAllocation {
+  id                   String  @id @default(uuid()) @db.Uuid
+  legacy_mongo_id      String? @unique
+  paymentTransactionId String  @map("payment_transaction_id") @db.Uuid
+  orderId              String  @map("order_id") @db.Uuid
+  orderNumber          String  @map("order_number")
+  amountAllocated      Decimal @map("amount_allocated") @db.Decimal(14, 2)
+
+  paymentTransaction PaymentTransaction @relation(fields: [paymentTransactionId], references: [id], onDelete: Cascade)
+  order              Order              @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@index([paymentTransactionId])
+  @@index([orderId])
+  @@map("payment_allocations")
+}
+
+model Transaction {
+  id              String          @id @default(uuid()) @db.Uuid
+  legacy_mongo_id String?         @unique
+  userId          String?         @map("user_id") @db.Uuid
+  tenant_id       String?         @db.Uuid
+  partyId         String          @map("party_id") @db.Uuid
+  date            DateTime        @default(now())
+  type            TransactionType
+  debit           Decimal         @default(0) @db.Decimal(14, 2)
+  credit          Decimal         @default(0) @db.Decimal(14, 2)
+  paymentMode     PaymentMode     @default(CASH) @map("payment_mode")
+  referenceId     String          @default("") @map("reference_id")
+  notes           String          @default("")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  party Party @relation(fields: [partyId], references: [id], onDelete: Restrict)
+
+  @@index([tenant_id, partyId, date(sort: Desc)])
+  @@index([tenant_id, userId, partyId, date(sort: Desc)])
+  @@index([partyId, date])
+  @@map("transactions")
+}
+
+model HistoricalBill {
+  id              String             @id @default(uuid()) @db.Uuid
+  legacy_mongo_id String?            @unique
+  userId          String?            @map("user_id") @db.Uuid
+  tenant_id       String?            @db.Uuid
+  billNumber      String             @map("bill_number")
+  partyId         String             @map("party_id") @db.Uuid
+  date            DateTime           @default(now())
+  subTotal        Decimal            @map("sub_total") @db.Decimal(14, 2)
+  paymentReceived Decimal            @default(0) @map("payment_received") @db.Decimal(14, 2)
+  balanceDue      Decimal            @map("balance_due") @db.Decimal(14, 2)
+  paymentStatus   OrderPaymentStatus @default(UNPAID) @map("payment_status")
+  notes           String             @default("")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+
+  party Party                @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  items HistoricalBillItem[]
+
+  @@index([tenant_id, partyId, date(sort: Desc)])
+  @@index([tenant_id, billNumber])
+  @@index([tenant_id, userId])
+  @@map("historical_bills")
+}
+
+model HistoricalBillItem {
+  id               String  @id @default(uuid()) @db.Uuid
+  legacy_mongo_id  String? @unique
+  historicalBillId String  @map("historical_bill_id") @db.Uuid
+  description      String
+  bags             Decimal @default(0) @db.Decimal(14, 4)
+  qtyPerBag        Decimal @default(0) @map("qty_per_bag") @db.Decimal(14, 4)
+  totalWeight      Decimal @map("total_weight") @db.Decimal(14, 4)
+  rate             Decimal @db.Decimal(14, 2)
+  amount           Decimal @db.Decimal(14, 2)
+
+  historicalBill HistoricalBill @relation(fields: [historicalBillId], references: [id], onDelete: Cascade)
+
+  @@index([historicalBillId])
+  @@map("historical_bill_items")
+}
