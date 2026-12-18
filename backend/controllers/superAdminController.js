@@ -1,5 +1,7 @@
 const crypto = require('crypto');
-const { basePrisma } = require('../config/db');
+const { controlPrisma, invalidateTenantClusterCache } = require('../config/clusterManager');
+const { provisionTenantSchema } = require('../services/tenantProvisioner');
+const { sanitizeTenantForResponse, validateSchemaName, encryptSecret } = require('../utils/cryptoUtils');
 const {
   isValidUuid,
   mapRecord,
@@ -12,8 +14,17 @@ const hashPassword = (password, salt) =>
   crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex');
 const generateSalt = () => crypto.randomBytes(16).toString('hex');
 
+const buildTenantSchemaName = (companyName) => {
+  const slug = String(companyName || 'tenant')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 18);
+  return validateSchemaName(`t_${slug || 'org'}_${crypto.randomBytes(3).toString('hex')}`);
+};
+
 const writeAuditLog = async ({ admin, tenantId, action, details, tx = null }) => {
-  const client = tx || basePrisma;
+  const client = tx || controlPrisma;
   await client.adminAuditLog.create({
     data: {
       admin_id: admin?.id && isValidUuid(String(admin.id)) ? String(admin.id) : null,
@@ -31,10 +42,10 @@ const buildEnrichedTenants = async () => {
   const msPerDay = 86400000;
 
   const [rawTenants, rawSubs, rawPlans, rawUsers] = await Promise.all([
-    basePrisma.tenant.findMany({ orderBy: { created_at: 'desc' } }),
-    basePrisma.subscription.findMany({ orderBy: { renewal_date: 'desc' } }),
-    basePrisma.plan.findMany(),
-    basePrisma.user.findMany({
+    controlPrisma.tenant.findMany({ orderBy: { created_at: 'desc' } }),
+    controlPrisma.subscription.findMany({ orderBy: { renewal_date: 'desc' } }),
+    controlPrisma.plan.findMany(),
+    controlPrisma.user.findMany({
       select: {
         id: true,
         name: true,
@@ -47,7 +58,7 @@ const buildEnrichedTenants = async () => {
     }),
   ]);
 
-  const tenants = mapRecord(rawTenants);
+  const tenants = mapRecord(rawTenants).map((t) => sanitizeTenantForResponse(t));
   const subs = mapRecord(rawSubs);
   const plans = mapRecord(rawPlans);
   const users = mapRecord(rawUsers);
@@ -187,6 +198,8 @@ exports.createTenant = async (req, res) => {
       transaction_ref = '',
       duration_days = 14,
       notes = '',
+      cluster_mode = 'SCHEMA_PER_TENANT',
+      dedicated_db_url = null,
     } = req.body;
 
     if (!company_name || !owner_name || !email || !phone || !password) {
@@ -197,13 +210,21 @@ exports.createTenant = async (req, res) => {
     }
 
     const cleanEmail = String(email).toLowerCase().trim();
-    const existingUser = await basePrisma.user.findUnique({ where: { email: cleanEmail } });
+    const existingUser = await controlPrisma.user.findUnique({ where: { email: cleanEmail } });
     if (existingUser) {
       return res.status(400).json({
         success: false,
         message: `A user with email ${cleanEmail} already exists.`,
       });
     }
+
+    const normalizedMode = String(cluster_mode || 'SCHEMA_PER_TENANT').toUpperCase();
+    const safeMode = ['SHARED', 'SCHEMA_PER_TENANT', 'SCHEMA', 'DEDICATED_DB'].includes(normalizedMode)
+      ? normalizedMode
+      : 'SCHEMA_PER_TENANT';
+    const encryptedDedicatedUrl =
+      safeMode === 'DEDICATED_DB' && dedicated_db_url ? encryptSecret(String(dedicated_db_url).trim()) : null;
+    const schemaName = buildTenantSchemaName(company_name);
 
     const salt = generateSalt();
     const passwordHash = hashPassword(password, salt);
@@ -213,7 +234,7 @@ exports.createTenant = async (req, res) => {
     const renewalDate = new Date(startDate.getTime() + (Number(duration_days) || 30) * 86400000);
     const dbPaymentMode = toDbSubscriptionPaymentMode(payment_mode);
 
-    const { tenant, subscription } = await basePrisma.$transaction(async (tx) => {
+    const { tenant, subscription, user } = await controlPrisma.$transaction(async (tx) => {
       const selectedPlan =
         plan_id && isValidUuid(String(plan_id))
           ? await tx.plan.findUnique({ where: { id: String(plan_id) } })
@@ -228,13 +249,17 @@ exports.createTenant = async (req, res) => {
           gst_number: gst_number ? String(gst_number).trim() : '',
           city_state: city_state ? String(city_state).trim() : '',
           status,
+          schema_name: schemaName,
+          cluster_mode: safeMode,
+          dedicated_db_url: encryptedDedicatedUrl,
         },
       });
 
-      await tx.user.create({
+      const createdUser = await tx.user.create({
         data: {
           name: owner_name.trim(),
           email: cleanEmail,
+          phone: phone.trim(),
           passwordHash,
           salt,
           securityCodeHash,
@@ -266,17 +291,27 @@ exports.createTenant = async (req, res) => {
         admin: req.user,
         tenantId: createdTenant.id,
         action: 'TENANT_CREATED',
-        details: { company_name: createdTenant.company_name, email: cleanEmail, status, duration_days },
+        details: { company_name: createdTenant.company_name, email: cleanEmail, status, duration_days, schema_name: schemaName, cluster_mode: safeMode },
         tx,
       });
 
-      return { tenant: createdTenant, subscription: createdSub };
+      return { tenant: createdTenant, subscription: createdSub, user: createdUser };
     });
+
+    if (safeMode === 'SCHEMA_PER_TENANT' || safeMode === 'SCHEMA') {
+      try {
+        await provisionTenantSchema(schemaName);
+      } catch (provErr) {
+        await controlPrisma.user.delete({ where: { id: user.id } }).catch(() => {});
+        await controlPrisma.tenant.delete({ where: { id: tenant.id } }).catch(() => {});
+        throw provErr;
+      }
+    }
 
     return res.status(201).json({
       success: true,
       message: `${tenant.company_name} onboarded successfully!`,
-      tenant: mapRecord(tenant),
+      tenant: sanitizeTenantForResponse(mapRecord(tenant)),
       subscription: subscription ? mapRecord(subscription) : null,
     });
   } catch (err) {
@@ -311,7 +346,7 @@ exports.updateTenantPlanAndRenewal = async (req, res) => {
     const now = new Date();
     const dbPaymentMode = toDbSubscriptionPaymentMode(payment_mode);
 
-    const result = await basePrisma.$transaction(async (tx) => {
+    const result = await controlPrisma.$transaction(async (tx) => {
       const tenant = await tx.tenant.findUnique({ where: { id } });
       if (!tenant) return null;
 
@@ -386,10 +421,12 @@ exports.updateTenantPlanAndRenewal = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Tenant not found' });
     }
 
+    await invalidateTenantClusterCache(id);
+
     return res.json({
       success: true,
       message: 'Plan & renewal updated successfully',
-      tenant: mapRecord(result.tenant),
+      tenant: sanitizeTenantForResponse(mapRecord(result.tenant)),
       subscription: mapRecord(result.subscription),
     });
   } catch (err) {
@@ -410,7 +447,7 @@ exports.updateTenantStatus = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Tenant not found' });
     }
 
-    const updatedTenant = await basePrisma.$transaction(async (tx) => {
+    const updatedTenant = await controlPrisma.$transaction(async (tx) => {
       const existing = await tx.tenant.findUnique({ where: { id } });
       if (!existing) return null;
 
@@ -435,10 +472,12 @@ exports.updateTenantStatus = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Tenant not found' });
     }
 
+    await invalidateTenantClusterCache(id);
+
     return res.json({
       success: true,
       message: `Account status changed to ${status}`,
-      tenant: mapRecord(updatedTenant),
+      tenant: sanitizeTenantForResponse(mapRecord(updatedTenant)),
     });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
@@ -452,7 +491,7 @@ exports.impersonateTenant = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Tenant not found' });
     }
 
-    const tenant = await basePrisma.tenant.findUnique({ where: { id } });
+    const tenant = await controlPrisma.tenant.findUnique({ where: { id } });
     if (!tenant) return res.status(404).json({ success: false, message: 'Tenant not found' });
 
     await writeAuditLog({
@@ -462,7 +501,7 @@ exports.impersonateTenant = async (req, res) => {
       details: { company_name: tenant.company_name },
     });
 
-    return res.json({ success: true, tenant: mapRecord(tenant) });
+    return res.json({ success: true, tenant: sanitizeTenantForResponse(mapRecord(tenant)) });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -475,7 +514,7 @@ exports.getTenantAuditLogs = async (req, res) => {
       return res.json({ success: true, logs: [] });
     }
 
-    const logs = await basePrisma.adminAuditLog.findMany({
+    const logs = await controlPrisma.adminAuditLog.findMany({
       where: { tenant_id: id },
       orderBy: { timestamp: 'desc' },
       take: 100,
@@ -489,7 +528,7 @@ exports.getTenantAuditLogs = async (req, res) => {
 
 exports.getAllAuditLogs = async (req, res) => {
   try {
-    const rawLogs = await basePrisma.adminAuditLog.findMany({
+    const rawLogs = await controlPrisma.adminAuditLog.findMany({
       include: {
         tenant: {
           select: { id: true, company_name: true, owner_name: true },
@@ -514,7 +553,7 @@ exports.getAllAuditLogs = async (req, res) => {
 
 exports.getPlans = async (req, res) => {
   try {
-    const plans = await basePrisma.plan.findMany({ orderBy: { price: 'asc' } });
+    const plans = await controlPrisma.plan.findMany({ orderBy: { price: 'asc' } });
     return res.json({ success: true, plans: mapRecord(plans) });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
@@ -528,7 +567,7 @@ exports.createPlan = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Plan name and price are required.' });
     }
 
-    const plan = await basePrisma.plan.create({
+    const plan = await controlPrisma.plan.create({
       data: {
         name: String(name).trim(),
         price: Number(price),
@@ -552,7 +591,7 @@ exports.updatePlan = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Plan not found' });
     }
 
-    const existing = await basePrisma.plan.findUnique({ where: { id } });
+    const existing = await controlPrisma.plan.findUnique({ where: { id } });
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Plan not found' });
     }
@@ -566,7 +605,7 @@ exports.updatePlan = async (req, res) => {
     if (features !== undefined) data.features = Array.isArray(features) ? features : [];
     if (is_active !== undefined) data.is_active = Boolean(is_active);
 
-    const plan = await basePrisma.plan.update({
+    const plan = await controlPrisma.plan.update({
       where: { id },
       data,
     });

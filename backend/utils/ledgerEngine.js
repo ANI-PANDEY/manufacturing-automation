@@ -1,4 +1,4 @@
-const { basePrisma } = require('../config/db');
+const { tenantDb } = require('../config/db');
 const { isValidUuid, toNumber, mapRecord } = require('./prismaHelpers');
 const { round2 } = require('./mathUtils');
 
@@ -13,7 +13,7 @@ const generatePartyLedger = async (partyId, startDate = null, endDate = null, te
   const cleanPartyId = String(partyId).trim();
   const scopeWhere = tenantWhere && typeof tenantWhere === 'object' ? tenantWhere : {};
 
-  const party = await basePrisma.party.findFirst({
+  const party = await tenantDb.party.findFirst({
     where: { ...scopeWhere, id: cleanPartyId },
   });
 
@@ -22,17 +22,17 @@ const generatePartyLedger = async (partyId, startDate = null, endDate = null, te
   }
 
   const [rawOrders, rawPayments, rawTransactions] = await Promise.all([
-    basePrisma.order.findMany({
+    tenantDb.order.findMany({
       where: { ...scopeWhere, partyId: party.id },
       include: { items: true },
       orderBy: [{ orderDate: 'asc' }, { createdAt: 'asc' }],
     }),
-    basePrisma.paymentTransaction.findMany({
+    tenantDb.paymentTransaction.findMany({
       where: { ...scopeWhere, partyId: party.id },
       include: { allocations: true },
       orderBy: [{ paymentDate: 'asc' }, { createdAt: 'asc' }],
     }),
-    basePrisma.transaction.findMany({
+    tenantDb.transaction.findMany({
       where: { ...scopeWhere, partyId: party.id },
       orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
     }),

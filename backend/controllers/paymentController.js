@@ -1,4 +1,4 @@
-const { basePrisma } = require('../config/db');
+const { tenantDb } = require('../config/db');
 const {
   isValidUuid,
   toNumber,
@@ -322,7 +322,7 @@ const receivePayment = async (req, res) => {
     const { tenant_id, userId } = resolveActorIds(req);
     const receiptNumber = `RCP-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
 
-    const createdPayment = await basePrisma.$transaction(async (tx) => {
+    const createdPayment = await tenantDb.$transaction(async (tx) => {
       const party = await tx.party.findFirst({
         where: buildTenantWhere(req, { id: cleanPartyId }),
       });
@@ -438,7 +438,7 @@ const getPartyPayments = async (req, res) => {
       extra.OR = buildCaseInsensitiveSearch(search, ['receiptNumber', 'referenceNo', 'notes']);
     }
 
-    const payments = await basePrisma.paymentTransaction.findMany({
+    const payments = await tenantDb.paymentTransaction.findMany({
       where: buildTenantWhere(req, extra),
       include: {
         party: { select: { id: true, name: true, gstin: true } },
@@ -501,7 +501,7 @@ const getAllPayments = async (req, res) => {
 
     const where = buildTenantWhere(req, extra);
     const [payments, agg] = await Promise.all([
-      basePrisma.paymentTransaction.findMany({
+      tenantDb.paymentTransaction.findMany({
         where,
         include: {
           party: { select: { id: true, name: true, gstin: true } },
@@ -509,7 +509,7 @@ const getAllPayments = async (req, res) => {
         },
         orderBy: [{ paymentDate: 'desc' }, { createdAt: 'desc' }],
       }),
-      basePrisma.paymentTransaction.aggregate({
+      tenantDb.paymentTransaction.aggregate({
         where,
         _sum: { amountPaid: true },
       }),
@@ -540,7 +540,7 @@ const getPaymentById = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Payment not found' });
     }
 
-    const { paymentDoc, txDoc } = await findPaymentAndLinkedTx(basePrisma, req, cleanId);
+    const { paymentDoc, txDoc } = await findPaymentAndLinkedTx(tenantDb, req, cleanId);
 
     if (paymentDoc) {
       return res.json({ success: true, payment: formatPaymentOutput(paymentDoc) });
@@ -599,7 +599,7 @@ const updatePayment = async (req, res) => {
       });
     }
 
-    const result = await basePrisma.$transaction(async (tx) => {
+    const result = await tenantDb.$transaction(async (tx) => {
       const { paymentDoc, txDoc } = await findPaymentAndLinkedTx(tx, req, cleanId);
       if (!paymentDoc && !txDoc) {
         throw new HttpError(404, 'Payment record not found to edit');
@@ -725,7 +725,7 @@ const deletePayment = async (req, res) => {
   const cleanId = String(req.params.id || '').trim();
 
   try {
-    const result = await basePrisma.$transaction(async (tx) => {
+    const result = await tenantDb.$transaction(async (tx) => {
       const { paymentDoc, txDoc } = await findPaymentAndLinkedTx(tx, req, cleanId);
       if (!paymentDoc && !txDoc) {
         throw new HttpError(404, 'Payment record not found');

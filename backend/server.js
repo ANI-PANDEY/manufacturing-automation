@@ -71,7 +71,7 @@ const initializePostgres = async () => {
       console.error('[PostgreSQL Error]: Could not connect to PostgreSQL:', health.error);
       return;
     }
-    console.log('[PostgreSQL]: Connected to manufacturing_erp via Prisma');
+    console.log('[PostgreSQL]: Control-Plane & Tenant Cluster Engine Ready via Prisma');
 
     await ensureDefaultAdmin();
     startRenewalCron();

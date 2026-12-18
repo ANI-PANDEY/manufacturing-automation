@@ -1,4 +1,4 @@
-const { basePrisma } = require('../config/db');
+const { tenantDb } = require('../config/db');
 const {
   isValidUuid,
   toNumber,
@@ -207,7 +207,7 @@ const createHistoricalBills = async (req, res) => {
           ? String(rawRef).trim().toUpperCase()
           : `HB-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
 
-      const billOutcome = await basePrisma.$transaction(async (tx) => {
+      const billOutcome = await tenantDb.$transaction(async (tx) => {
         let party = null;
         if (targetPartyId && isValidUuid(targetPartyId)) {
           party = await tx.party.findFirst({
@@ -345,7 +345,7 @@ const getPartyHistoricalBills = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Party not found' });
     }
 
-    const bills = await basePrisma.historicalBill.findMany({
+    const bills = await tenantDb.historicalBill.findMany({
       where: buildTenantWhere(req, { partyId: String(partyId).trim() }),
       include: {
         party: { select: PARTY_BILL_SELECT },
@@ -377,7 +377,7 @@ const getHistoricalBillPrintData = async (req, res) => {
   }
 
   try {
-    const { bill, ledgerTx } = await findBillTxOrOrder(basePrisma, req, cleanId);
+    const { bill, ledgerTx } = await findBillTxOrOrder(tenantDb, req, cleanId);
 
     if (bill) {
       const party = bill.party || {};
@@ -431,7 +431,7 @@ const getHistoricalBillPrintData = async (req, res) => {
       });
     }
 
-    const order = await findOrderFallback(basePrisma, req, cleanId, ledgerTx);
+    const order = await findOrderFallback(tenantDb, req, cleanId, ledgerTx);
     if (order) {
       const party = order.party || {};
       const items = order.items || [];
@@ -549,12 +549,12 @@ const getHistoricalBillById = async (req, res) => {
   }
 
   try {
-    const { bill, ledgerTx } = await findBillTxOrOrder(basePrisma, req, cleanId);
+    const { bill, ledgerTx } = await findBillTxOrOrder(tenantDb, req, cleanId);
     if (bill) {
       return res.json({ success: true, bill: formatHistoricalBill(bill) });
     }
 
-    const order = await findOrderFallback(basePrisma, req, cleanId, ledgerTx);
+    const order = await findOrderFallback(tenantDb, req, cleanId, ledgerTx);
     if (order) {
       const mappedParty = order.party ? mapRecord(order.party) : undefined;
       return res.json({
@@ -641,7 +641,7 @@ const updateHistoricalBill = async (req, res) => {
     const { tenant_id, userId } = resolveActorIds(req);
     const { billNumber, date, items, subTotal, paymentReceived, notes } = req.body;
 
-    const outcome = await basePrisma.$transaction(async (tx) => {
+    const outcome = await tenantDb.$transaction(async (tx) => {
       const { bill, ledgerTx } = await findBillTxOrOrder(tx, req, cleanId);
 
       if (bill) {
@@ -968,7 +968,7 @@ const deleteHistoricalBill = async (req, res) => {
   }
 
   try {
-    const outcome = await basePrisma.$transaction(async (tx) => {
+    const outcome = await tenantDb.$transaction(async (tx) => {
       const { bill, ledgerTx } = await findBillTxOrOrder(tx, req, cleanId);
 
       if (bill) {

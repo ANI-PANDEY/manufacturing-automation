@@ -1,4 +1,4 @@
-const { basePrisma } = require('../config/db');
+const { tenantDb } = require('../config/db');
 const { toNumber, buildTenantWhere } = require('../utils/prismaHelpers');
 const { round2 } = require('../utils/mathUtils');
 const { bulkImportParties } = require('./partyController');
@@ -14,11 +14,11 @@ const getMigrationStats = async (req, res) => {
     const where = buildTenantWhere(req);
 
     const [partiesCount, productsCount, rawMaterialsCount, ordersCount, parties] = await Promise.all([
-      basePrisma.party.count({ where }),
-      basePrisma.product.count({ where }),
-      basePrisma.rawMaterial.count({ where }),
-      basePrisma.order.count({ where }),
-      basePrisma.party.findMany({
+      tenantDb.party.count({ where }),
+      tenantDb.product.count({ where }),
+      tenantDb.rawMaterial.count({ where }),
+      tenantDb.order.count({ where }),
+      tenantDb.party.findMany({
         where,
         select: {
           openingBalance: true,

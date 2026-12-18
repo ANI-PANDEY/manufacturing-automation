@@ -1,5 +1,7 @@
 const crypto = require('crypto');
-const { basePrisma } = require('../config/db');
+const { controlPrisma, getTenantPrisma } = require('../config/clusterManager');
+const { provisionTenantSchema } = require('../services/tenantProvisioner');
+const { sanitizeTenantForResponse, validateSchemaName } = require('../utils/cryptoUtils');
 const { isValidUuid, mapRecord } = require('../utils/prismaHelpers');
 const { checkTenantAccessStatus } = require('../services/renewalEngine');
 
@@ -26,6 +28,24 @@ const formatAuthRole = (role) => {
   return role || 'tenant_admin';
 };
 
+/**
+ * Generates a PostgreSQL-safe schema identifier matching /^t_[a-z0-9_]{4,32}$/.
+ */
+const buildTenantSchemaName = (seedText, { deterministic = false } = {}) => {
+  const baseSlug = String(seedText || 'tenant')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, deterministic ? 26 : 18);
+
+  const safeSlug = baseSlug || 'org';
+  const candidate = deterministic
+    ? `t_${safeSlug}`.padEnd(6, '0').slice(0, 32)
+    : `t_${safeSlug}_${crypto.randomBytes(3).toString('hex')}`;
+
+  return validateSchemaName(candidate);
+};
+
 const getJwtSecret = () => {
   const secret = process.env.JWT_SECRET && String(process.env.JWT_SECRET).trim();
   if (process.env.NODE_ENV === 'production' && !secret) {
@@ -34,6 +54,9 @@ const getJwtSecret = () => {
   return secret || 'erp_secret_key_2026';
 };
 
+/**
+ * Generates session JWT without embedding schema_name (routing is always resolved server-side from control_plane).
+ */
 const generateSessionToken = (user) => {
   const userId = user.id || user._id;
   const normalizedRole = formatAuthRole(user.role);
@@ -169,93 +192,29 @@ const DEFAULT_PLANS = [
 
 const ensureDefaultPlans = async () => {
   for (const planSpec of DEFAULT_PLANS) {
-    const existing = await basePrisma.plan.findUnique({ where: { name: planSpec.name } });
+    const existing = await controlPrisma.plan.findUnique({ where: { name: planSpec.name } });
     if (!existing) {
-      await basePrisma.plan.create({ data: planSpec });
+      await controlPrisma.plan.create({ data: planSpec });
     }
   }
 };
 
 /**
  * Automatically seeds default plans, superadmin@sahajo.com, and admin@sahajo.com
- * (plus Sahajo Enterprise tenant & active subscription) in PostgreSQL.
+ * (plus Sahajo Enterprise tenant & provisioned isolated schema) in control_plane.
  */
 const ensureDefaultAdmin = async () => {
   try {
     await ensureDefaultPlans();
 
-    const legacyAdmin = await basePrisma.user.findUnique({ where: { email: 'admin@manufacturer.com' } });
-    const oldStackPulseAdmin = await basePrisma.user.findUnique({ where: { email: 'admin@stackpulse.com' } });
-    let admin = await basePrisma.user.findUnique({ where: { email: 'admin@sahajo.com' } });
-
-    if (oldStackPulseAdmin && !admin) {
-      admin = await basePrisma.user.update({
-        where: { id: oldStackPulseAdmin.id },
-        data: {
-          email: 'admin@sahajo.com',
-          name:
-            oldStackPulseAdmin.name === 'StackPulse Administrator'
-              ? 'Sahajo Administrator'
-              : oldStackPulseAdmin.name,
-          companyName:
-            oldStackPulseAdmin.companyName === 'StackPulse Enterprise'
-              ? 'Sahajo Enterprise'
-              : oldStackPulseAdmin.companyName,
-        },
-      });
-      console.log('[Auth]: Legacy admin@stackpulse.com migrated to admin@sahajo.com.');
-    } else if (oldStackPulseAdmin && admin) {
-      await basePrisma.user.delete({ where: { id: oldStackPulseAdmin.id } });
-      console.log('[Auth]: Purged duplicate legacy admin@stackpulse.com.');
-    }
-
-    const remainingLegacyUsers = await basePrisma.user.findMany({
-      where: { email: { endsWith: '@stackpulse.com', mode: 'insensitive' } },
-    });
-    for (const u of remainingLegacyUsers) {
-      const nextEmail = u.email.replace(/@stackpulse\.com$/i, '@sahajo.com').toLowerCase();
-      const conflict = await basePrisma.user.findUnique({ where: { email: nextEmail } });
-      if (!conflict) {
-        await basePrisma.user.update({
-          where: { id: u.id },
-          data: { email: nextEmail },
-        });
-        console.log(`[Auth]: Migrated user to ${nextEmail}.`);
-      }
-    }
-
-    if (legacyAdmin && admin) {
-      await basePrisma.$transaction([
-        basePrisma.party.updateMany({ where: { userId: legacyAdmin.id }, data: { userId: admin.id } }),
-        basePrisma.product.updateMany({ where: { userId: legacyAdmin.id }, data: { userId: admin.id } }),
-        basePrisma.rawMaterial.updateMany({ where: { userId: legacyAdmin.id }, data: { userId: admin.id } }),
-        basePrisma.order.updateMany({ where: { userId: legacyAdmin.id }, data: { userId: admin.id } }),
-        basePrisma.paymentTransaction.updateMany({ where: { userId: legacyAdmin.id }, data: { userId: admin.id } }),
-        basePrisma.user.deleteMany({ where: { email: 'admin@manufacturer.com' } }),
-      ]);
-      console.log('[Auth]: Legacy admin@manufacturer.com purged from DB.');
-    } else if (legacyAdmin && !admin) {
-      admin = await basePrisma.user.update({
-        where: { id: legacyAdmin.id },
-        data: {
-          email: 'admin@sahajo.com',
-          name: 'Sahajo Administrator',
-          companyName: 'Sahajo Enterprise',
-        },
-      });
-      console.log('[Auth]: Legacy admin@manufacturer.com converted to admin@sahajo.com.');
-    }
-
-    await basePrisma.user.deleteMany({
-      where: { email: { endsWith: '@manufacturer.com', mode: 'insensitive' } },
-    });
+    let admin = await controlPrisma.user.findUnique({ where: { email: 'admin@sahajo.com' } });
 
     if (!admin) {
-      console.log('[Auth]: No admin found in DB. Auto-seeding default Sahajo Admin account...');
+      console.log('[Auth]: Seeding default Sahajo Admin account in control_plane...');
       const salt = generateSalt();
       const passwordHash = hashPassword('admin123', salt);
       const securityCodeHash = hashPassword('1234', salt);
-      admin = await basePrisma.user.create({
+      admin = await controlPrisma.user.create({
         data: {
           name: 'Sahajo Administrator',
           email: 'admin@sahajo.com',
@@ -266,19 +225,19 @@ const ensureDefaultAdmin = async () => {
           companyName: 'Sahajo Enterprise',
         },
       });
-      console.log('[Auth]: Default Sahajo Admin user created in DB -> admin@sahajo.com');
+      console.log('[Auth]: Default Sahajo Admin user created -> admin@sahajo.com');
     } else if (!admin.securityCodeHash) {
-      admin = await basePrisma.user.update({
+      admin = await controlPrisma.user.update({
         where: { id: admin.id },
         data: { securityCodeHash: hashPassword('1234', admin.salt) },
       });
     }
 
-    // Ensure default Super Admin exists
-    const existingSuperAdmin = await basePrisma.user.findUnique({ where: { email: 'superadmin@sahajo.com' } });
+    // Ensure default Super Admin exists in control_plane (no tenant cluster attached)
+    const existingSuperAdmin = await controlPrisma.user.findUnique({ where: { email: 'superadmin@sahajo.com' } });
     if (!existingSuperAdmin) {
       const saSalt = generateSalt();
-      await basePrisma.user.create({
+      await controlPrisma.user.create({
         data: {
           name: 'Founder & Super Admin',
           email: 'superadmin@sahajo.com',
@@ -290,17 +249,19 @@ const ensureDefaultAdmin = async () => {
           companyName: 'Sahajo SaaS HQ',
         },
       });
-      console.log('[Auth]: Default Super Admin created in DB -> superadmin@sahajo.com');
+      console.log('[Auth]: Default Super Admin created in control_plane -> superadmin@sahajo.com');
     }
 
-    // Ensure default admin has a dedicated Tenant & active Subscription in PostgreSQL
+    // Ensure default admin has a Tenant & active Subscription in control_plane
+    let defaultTenant = null;
     if (admin && !admin.tenant_id) {
-      let defaultTenant = await basePrisma.tenant.findFirst({
+      defaultTenant = await controlPrisma.tenant.findFirst({
         where: { email: 'admin@sahajo.com' },
       });
 
       if (!defaultTenant) {
-        defaultTenant = await basePrisma.$transaction(async (tx) => {
+        const defaultSchema = buildTenantSchemaName('sahajo_enterprise', { deterministic: true });
+        defaultTenant = await controlPrisma.$transaction(async (tx) => {
           const tenant = await tx.tenant.create({
             data: {
               company_name: 'Sahajo Enterprise',
@@ -310,6 +271,8 @@ const ensureDefaultAdmin = async () => {
               gst_number: '27AAACS1234A1Z5',
               city_state: 'Mumbai, Maharashtra',
               status: 'active',
+              schema_name: defaultSchema,
+              cluster_mode: 'SCHEMA_PER_TENANT',
             },
           });
 
@@ -341,24 +304,20 @@ const ensureDefaultAdmin = async () => {
         });
       }
 
-      admin = await basePrisma.user.update({
+      admin = await controlPrisma.user.update({
         where: { id: admin.id },
         data: { tenant_id: defaultTenant.id },
       });
+    } else if (admin && admin.tenant_id) {
+      defaultTenant = await controlPrisma.tenant.findUnique({ where: { id: admin.tenant_id } });
     }
 
-    if (admin) {
-      await Promise.all([
-        basePrisma.party.updateMany({ where: { userId: null }, data: { userId: admin.id } }),
-        basePrisma.product.updateMany({ where: { userId: null }, data: { userId: admin.id } }),
-        basePrisma.rawMaterial.updateMany({ where: { userId: null }, data: { userId: admin.id } }),
-        basePrisma.order.updateMany({ where: { userId: null }, data: { userId: admin.id } }),
-        basePrisma.paymentTransaction.updateMany({ where: { userId: null }, data: { userId: admin.id } }),
-      ]);
-      return admin;
+    // Ensure default tenant's isolated PostgreSQL schema is provisioned idempotently
+    if (defaultTenant && defaultTenant.schema_name && defaultTenant.schema_name !== 'public') {
+      await provisionTenantSchema(defaultTenant.schema_name);
     }
 
-    return null;
+    return admin || null;
   } catch (err) {
     console.warn('[Auth Warning]: DB check skipped:', err.message);
     return null;
@@ -393,7 +352,7 @@ exports.login = async (req, res, next) => {
       });
     }
 
-    const user = await basePrisma.user.findUnique({ where: { email: cleanEmail } });
+    const user = await controlPrisma.user.findUnique({ where: { email: cleanEmail } });
 
     if (!user) {
       return res.status(404).json({
@@ -412,6 +371,13 @@ exports.login = async (req, res, next) => {
       });
     }
 
+    await controlPrisma.user
+      .update({
+        where: { id: user.id },
+        data: { last_login_at: new Date() },
+      })
+      .catch(() => {});
+
     const normalizedRole = formatAuthRole(user.role);
     const tenantId = user.tenant_id ? String(user.tenant_id) : null;
 
@@ -419,7 +385,8 @@ exports.login = async (req, res, next) => {
     let memberRole = null;
     let memberId = null;
     if (normalizedRole === 'staff' && tenantId && isValidUuid(tenantId)) {
-      const member = await basePrisma.orgMember.findFirst({
+      const tenantPrisma = await getTenantPrisma(tenantId);
+      const member = await tenantPrisma.orgMember.findFirst({
         where: {
           tenant_id: tenantId,
           OR: [{ user_id: user.id }, { email: user.email }],
@@ -432,7 +399,7 @@ exports.login = async (req, res, next) => {
             message: 'Your staff access has been deactivated by your organization admin.',
           });
         }
-        await basePrisma.orgMember.update({
+        await tenantPrisma.orgMember.update({
           where: { id: member.id },
           data: { last_login_at: new Date() },
         });
@@ -449,6 +416,8 @@ exports.login = async (req, res, next) => {
       tenantAccess = await checkTenantAccessStatus(tenantId);
     }
 
+    const safeTenant = tenantAccess.tenant ? sanitizeTenantForResponse(mapRecord(tenantAccess.tenant)) : null;
+
     return res.json({
       success: true,
       message: 'Login successful',
@@ -464,8 +433,8 @@ exports.login = async (req, res, next) => {
         custom_permissions: staffPermissions,
         tenant_id: tenantId,
         tenantId,
-        companyName: tenantAccess.tenant?.company_name || user.companyName,
-        tenant: tenantAccess.tenant ? mapRecord(tenantAccess.tenant) : null,
+        companyName: safeTenant?.company_name || user.companyName,
+        tenant: safeTenant,
         subscription: tenantAccess.subscription ? mapRecord(tenantAccess.subscription) : null,
         subscriptionAllowed: tenantAccess.allowed,
         subscriptionStatus: tenantAccess.status,
@@ -483,7 +452,7 @@ exports.register = async (req, res, next) => {
     if (!name || !email || !password) {
       return res.status(400).json({
         success: false,
-        message: 'Name, email, and password are required',
+        message: 'Name, email/username, and password are required',
       });
     }
 
@@ -492,16 +461,15 @@ exports.register = async (req, res, next) => {
     if (cleanEmail.endsWith('@stackpulse.com')) {
       return res.status(400).json({
         success: false,
-        code: 'LEGACY_DOMAIN_RETIRED',
-        message: 'The @stackpulse.com domain has been retired. Please register with an @sahajo.com or valid email.',
+        message: 'The @stackpulse.com domain has been retired. Please register with an @sahajo.com email or username.',
       });
     }
 
-    const existingUser = await basePrisma.user.findUnique({ where: { email: cleanEmail } });
+    const existingUser = await controlPrisma.user.findUnique({ where: { email: cleanEmail } });
     if (existingUser) {
       return res.status(400).json({
         success: false,
-        message: `An account with ${cleanEmail} already exists. Please sign in.`,
+        message: `Account already exists with email '${cleanEmail}'.`,
       });
     }
 
@@ -512,8 +480,9 @@ exports.register = async (req, res, next) => {
 
     const normalizedRole = role === 'staff' || role === 'MANAGER' || role === 'OPERATOR' ? 'staff' : 'tenant_admin';
     const cleanCompany = (companyName && companyName.trim()) || 'Manufacturing Enterprise';
+    const schemaName = buildTenantSchemaName(cleanCompany);
 
-    const { tenantObj, subObj, newUserObj } = await basePrisma.$transaction(async (tx) => {
+    const { tenantObj, subObj, newUserObj } = await controlPrisma.$transaction(async (tx) => {
       const tenant = await tx.tenant.create({
         data: {
           company_name: cleanCompany,
@@ -521,6 +490,8 @@ exports.register = async (req, res, next) => {
           email: cleanEmail,
           phone: req.body.phone && String(req.body.phone).trim() ? String(req.body.phone).trim() : 'N/A',
           status: 'trial',
+          schema_name: schemaName,
+          cluster_mode: 'SCHEMA_PER_TENANT',
         },
       });
 
@@ -560,6 +531,7 @@ exports.register = async (req, res, next) => {
             company_name: cleanCompany,
             owner_name: name.trim(),
             email: cleanEmail,
+            schema_name: schemaName,
             source: 'self_registration',
           },
         },
@@ -569,6 +541,7 @@ exports.register = async (req, res, next) => {
         data: {
           name: name.trim(),
           email: cleanEmail,
+          phone: req.body.phone && String(req.body.phone).trim() ? String(req.body.phone).trim() : null,
           passwordHash,
           salt,
           securityCodeHash,
@@ -581,8 +554,17 @@ exports.register = async (req, res, next) => {
       return { tenantObj: tenant, subObj: sub, newUserObj: createdUser };
     });
 
+    // Provision isolated tenant schema in-process; compensate control_plane records if SQL provisioning fails
+    try {
+      await provisionTenantSchema(schemaName);
+    } catch (provErr) {
+      await controlPrisma.user.delete({ where: { id: newUserObj.id } }).catch(() => {});
+      await controlPrisma.tenant.delete({ where: { id: tenantObj.id } }).catch(() => {});
+      throw provErr;
+    }
+
     const token = generateSessionToken(newUserObj);
-    const mappedTenant = mapRecord(tenantObj);
+    const mappedTenant = sanitizeTenantForResponse(mapRecord(tenantObj));
     const mappedSub = subObj ? mapRecord(subObj, { plan_id: subObj.plan ? mapRecord(subObj.plan) : subObj.plan_id }) : null;
 
     return res.status(201).json({
@@ -650,7 +632,7 @@ exports.resetPassword = async (req, res, next) => {
       });
     }
 
-    const user = await basePrisma.user.findUnique({ where: { email: cleanEmail } });
+    const user = await controlPrisma.user.findUnique({ where: { email: cleanEmail } });
 
     if (!user) {
       return res.status(404).json({
@@ -679,7 +661,7 @@ exports.resetPassword = async (req, res, next) => {
     const newPasswordHash = hashPassword(newPassword, newSalt);
     const newSecurityCodeHash = hashPassword(cleanSecretCode, newSalt);
 
-    await basePrisma.user.update({
+    await controlPrisma.user.update({
       where: { id: user.id },
       data: {
         salt: newSalt,
@@ -748,7 +730,7 @@ exports.getMe = async (req, res, next) => {
 
     let user = null;
     if (decoded.id && isValidUuid(String(decoded.id))) {
-      user = await basePrisma.user.findUnique({
+      user = await controlPrisma.user.findUnique({
         where: { id: String(decoded.id) },
         select: {
           id: true,
@@ -764,7 +746,7 @@ exports.getMe = async (req, res, next) => {
     }
 
     if (!user && decoded.email) {
-      user = await basePrisma.user.findUnique({
+      user = await controlPrisma.user.findUnique({
         where: { email: String(decoded.email).toLowerCase().trim() },
         select: {
           id: true,
@@ -801,7 +783,8 @@ exports.getMe = async (req, res, next) => {
     let memberRole = null;
     let memberId = null;
     if (normalizedRole === 'staff' && tenantId && isValidUuid(tenantId)) {
-      const member = await basePrisma.orgMember.findFirst({
+      const tenantPrisma = await getTenantPrisma(tenantId);
+      const member = await tenantPrisma.orgMember.findFirst({
         where: {
           tenant_id: tenantId,
           OR: [{ user_id: user.id }, { email: user.email }],
@@ -819,6 +802,8 @@ exports.getMe = async (req, res, next) => {
       tenantAccess = await checkTenantAccessStatus(tenantId);
     }
 
+    const safeTenant = tenantAccess.tenant ? sanitizeTenantForResponse(mapRecord(tenantAccess.tenant)) : null;
+
     return res.json({
       success: true,
       user: {
@@ -832,8 +817,8 @@ exports.getMe = async (req, res, next) => {
         custom_permissions: staffPermissions,
         tenant_id: tenantId,
         tenantId,
-        companyName: tenantAccess.tenant?.company_name || user.companyName,
-        tenant: tenantAccess.tenant ? mapRecord(tenantAccess.tenant) : null,
+        companyName: safeTenant?.company_name || user.companyName,
+        tenant: safeTenant,
         subscription: tenantAccess.subscription ? mapRecord(tenantAccess.subscription) : null,
         subscriptionAllowed: tenantAccess.allowed,
         subscriptionStatus: tenantAccess.status,
@@ -865,19 +850,19 @@ exports.updateProfile = async (req, res, next) => {
 
     let user = null;
     if (decoded.id && isValidUuid(String(decoded.id))) {
-      const existing = await basePrisma.user.findUnique({ where: { id: String(decoded.id) } });
+      const existing = await controlPrisma.user.findUnique({ where: { id: String(decoded.id) } });
       if (existing) {
-        user = await basePrisma.user.update({
+        user = await controlPrisma.user.update({
           where: { id: existing.id },
           data: updateData,
         });
       }
     } else if (decoded.email) {
-      const existing = await basePrisma.user.findUnique({
+      const existing = await controlPrisma.user.findUnique({
         where: { email: String(decoded.email).toLowerCase().trim() },
       });
       if (existing) {
-        user = await basePrisma.user.update({
+        user = await controlPrisma.user.update({
           where: { id: existing.id },
           data: updateData,
         });
@@ -908,3 +893,4 @@ exports.updateProfile = async (req, res, next) => {
 
 exports.ensureDefaultAdmin = ensureDefaultAdmin;
 exports.getUserFromToken = getUserFromToken;
+exports.buildTenantSchemaName = buildTenantSchemaName;

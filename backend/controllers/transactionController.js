@@ -1,4 +1,4 @@
-const { basePrisma } = require('../config/db');
+const { tenantDb } = require('../config/db');
 const {
   isValidUuid,
   toNumber,
@@ -76,7 +76,7 @@ const receivePayment = async (req, res) => {
     const resolvedTargetOrderId = targetOrderId || orderId || null;
     const { tenant_id, userId } = resolveActorIds(req);
 
-    const outcome = await basePrisma.$transaction(async (tx) => {
+    const outcome = await tenantDb.$transaction(async (tx) => {
       const party = await tx.party.findFirst({
         where: buildTenantWhere(req, { id: cleanPartyId }),
       });
@@ -213,11 +213,11 @@ const getPartyTransactions = async (req, res) => {
 
     const where = buildTenantWhere(req, extra);
     const [transactions, agg] = await Promise.all([
-      basePrisma.transaction.findMany({
+      tenantDb.transaction.findMany({
         where,
         orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
       }),
-      basePrisma.transaction.aggregate({
+      tenantDb.transaction.aggregate({
         where,
         _sum: { debit: true, credit: true },
       }),
