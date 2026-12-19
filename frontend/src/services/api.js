@@ -5,7 +5,7 @@ const getApiBaseUrl = () => {
   const envUrl =
     (typeof import.meta !== 'undefined' && import.meta.env && (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL)) ||
     (typeof process !== 'undefined' && process.env && (process.env.REACT_APP_API_BASE_URL || process.env.REACT_APP_API_URL)) ||
-    'http://localhost:5000';
+    'https://manufacturing-automation-3004.onrender.com';
 
   const trimmed = envUrl.trim().replace(/\/+$/, '');
   // Ensure the /api path suffix is present
