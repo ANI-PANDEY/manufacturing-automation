@@ -13,6 +13,9 @@ import {
   Building2,
   CheckCircle2,
   ShieldAlert,
+  Phone,
+  MapPin,
+  FileBadge2,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -32,6 +35,10 @@ const LoginPage = () => {
   const [name, setName] = useState('');
   const [secretCode, setSecretCode] = useState('');
   const [companyName, setCompanyName] = useState('Sahajo Enterprise');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [cityState, setCityState] = useState('');
+  const [gstNumber, setGstNumber] = useState('');
   const [role, setRole] = useState('ADMIN');
 
   const [showPassword, setShowPassword] = useState(false);
@@ -107,8 +114,10 @@ const LoginPage = () => {
     setSuccessMsg('');
 
     const cleanEmail = email.trim();
-    if (!name.trim() || !cleanEmail || !password) {
-      setErrorMsg('Name, username/email, and password are required.');
+    if (!name.trim() || !cleanEmail || !password || !phone.trim() || !address.trim()) {
+      const msg = 'Name, username/email, password, phone, and address are required.';
+      setErrorMsg(msg);
+      showToast(msg, 'error', 4000);
       return;
     }
 
@@ -126,6 +135,10 @@ const LoginPage = () => {
         role,
         companyName: companyName.trim() || 'Sahajo Enterprise',
         secretCode: secretCode.trim() || '1234',
+        phone: phone.trim(),
+        address: address.trim(),
+        cityState: cityState.trim(),
+        gstNumber: gstNumber.trim().toUpperCase(),
       });
       setLoading(false);
 
@@ -210,7 +223,11 @@ const LoginPage = () => {
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[28rem] h-[28rem] bg-purple-300/15 rounded-full blur-3xl pointer-events-none"></div>
 
       {/* Clean Centered Card */}
-      <div className="w-full max-w-md bg-white/95 backdrop-blur-xl border border-slate-200/80 rounded-3xl shadow-2xl shadow-slate-200/70 overflow-hidden z-10 p-6 sm:p-8 animate-fadeIn">
+      <div
+        className={`w-full ${
+          authMode === 'register' ? 'max-w-lg' : 'max-w-md'
+        } bg-white/95 backdrop-blur-xl border border-slate-200/80 rounded-3xl shadow-2xl shadow-slate-200/70 overflow-hidden z-10 p-6 sm:p-8 animate-fadeIn transition-all duration-200`}
+      >
         {/* Clean Sahajo Logo Header (No distracting side text) */}
         <div className="text-center mb-6">
           <img
@@ -436,108 +453,183 @@ const LoginPage = () => {
 
         {/* ----------------- MODE 2: REGISTER ----------------- */}
         {authMode === 'register' && (
-          <form onSubmit={handleRegister} className="space-y-3.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Full Name</label>
-                <div className="relative">
-                  <UserCheck className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Rajesh Kumar"
-                    className={inputBaseClass}
-                    required
-                  />
+          <form onSubmit={handleRegister} className="space-y-4">
+            {/* Section 1: Personal & Login Credentials */}
+            <div className="space-y-3">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-cyan-700">
+                1. Owner &amp; Login Credentials
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Full Name *</label>
+                  <div className="relative">
+                    <UserCheck className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="e.g. Rajesh Kumar"
+                      className={inputBaseClass}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Username or Email *
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <input
+                      type="text"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="username (@sahajo.com)"
+                      className={inputBaseClass}
+                      required
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Create Password *</label>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Min. 4 characters"
+                      className="w-full bg-slate-50/90 border border-slate-200 rounded-xl pl-10 pr-10 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition-all duration-200"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3.5 top-3 text-slate-400 hover:text-slate-700 transition cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-slate-700">Recovery PIN</label>
+                    <span className="text-[10px] text-slate-400">Default: 1234</span>
+                  </div>
+                  <div className="relative">
+                    <ShieldAlert className="w-4 h-4 text-amber-500 absolute left-3.5 top-3" />
+                    <input
+                      type="text"
+                      value={secretCode}
+                      onChange={(e) => setSecretCode(e.target.value)}
+                      placeholder="4-digit PIN"
+                      className={inputBaseClass}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Section 2: Business & Address Details */}
+            <div className="space-y-3 pt-2 border-t border-slate-200/80">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-cyan-700">
+                2. Business, Contact &amp; Factory Address
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Company / Factory *</label>
+                  <div className="relative">
+                    <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <input
+                      type="text"
+                      value={companyName}
+                      onChange={(e) => setCompanyName(e.target.value)}
+                      placeholder="Company Name"
+                      className={inputBaseClass}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Phone Number *</label>
+                  <div className="relative">
+                    <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <input
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="+91 98765 43210"
+                      className={inputBaseClass}
+                      required
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">GSTIN (Optional)</label>
+                  <div className="relative">
+                    <FileBadge2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <input
+                      type="text"
+                      value={gstNumber}
+                      onChange={(e) => setGstNumber(e.target.value.toUpperCase())}
+                      placeholder="27AAACS1234A1Z5"
+                      className={inputBaseClass}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">City &amp; State</label>
+                  <div className="relative">
+                    <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                    <input
+                      type="text"
+                      value={cityState}
+                      onChange={(e) => setCityState(e.target.value)}
+                      placeholder="e.g. Mumbai, MH"
+                      className={inputBaseClass}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Role</label>
+                  <select
+                    value={role}
+                    onChange={(e) => setRole(e.target.value)}
+                    className="w-full bg-slate-50/90 border border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition-all duration-200"
+                  >
+                    <option value="ADMIN">Administrator</option>
+                    <option value="MANAGER">Plant Manager</option>
+                    <option value="OPERATOR">Operator</option>
+                  </select>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Username or Email
+                  Factory / Office Address *
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  <input
-                    type="text"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="username (@sahajo.com)"
-                    className={inputBaseClass}
+                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+                  <textarea
+                    rows={2}
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="Plot No, Industrial Area, Street, Landmark, PIN Code"
+                    className="w-full bg-slate-50/90 border border-slate-200 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition-all duration-200 resize-none"
                     required
                   />
                 </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Create Password</label>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Min. 4 characters"
-                    className="w-full bg-slate-50/90 border border-slate-200 rounded-xl pl-10 pr-10 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition-all duration-200"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3.5 top-3 text-slate-400 hover:text-slate-700 transition cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-bold text-slate-700">Recovery PIN</label>
-                  <span className="text-[10px] text-slate-400">Default: 1234</span>
-                </div>
-                <div className="relative">
-                  <ShieldAlert className="w-4 h-4 text-amber-500 absolute left-3.5 top-3" />
-                  <input
-                    type="text"
-                    value={secretCode}
-                    onChange={(e) => setSecretCode(e.target.value)}
-                    placeholder="4-digit PIN"
-                    className={inputBaseClass}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Company / Factory</label>
-                <div className="relative">
-                  <Building2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  <input
-                    type="text"
-                    value={companyName}
-                    onChange={(e) => setCompanyName(e.target.value)}
-                    placeholder="Company Name"
-                    className={inputBaseClass}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Role</label>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  className="w-full bg-slate-50/90 border border-slate-200 rounded-xl px-3 py-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition-all duration-200"
-                >
-                  <option value="ADMIN">Administrator</option>
-                  <option value="MANAGER">Plant Manager</option>
-                  <option value="OPERATOR">Operator</option>
-                </select>
               </div>
             </div>
 

@@ -395,6 +395,10 @@ exports.register = async (req, res, next) => {
     // Prevent self-registration as super_admin
     const normalizedRole = role === 'staff' || role === 'MANAGER' || role === 'OPERATOR' ? 'staff' : 'tenant_admin';
     const cleanCompany = (companyName && companyName.trim()) || 'Manufacturing Enterprise';
+    const cleanPhone = (req.body.phone && String(req.body.phone).trim()) || 'N/A';
+    const cleanAddress = (req.body.address && String(req.body.address).trim()) || '';
+    const cleanCityState = ((req.body.cityState || req.body.city_state) && String(req.body.cityState || req.body.city_state).trim()) || '';
+    const cleanGstin = ((req.body.gstNumber || req.body.gst_number || req.body.gstin) && String(req.body.gstNumber || req.body.gst_number || req.body.gstin).trim().toUpperCase()) || '';
 
     let newTenantId = null;
     let tenantObj = null;
@@ -410,7 +414,10 @@ exports.register = async (req, res, next) => {
         company_name: cleanCompany,
         owner_name: name.trim(),
         email: cleanEmail,
-        phone: req.body.phone || 'N/A',
+        phone: cleanPhone,
+        address: cleanAddress,
+        city_state: cleanCityState,
+        gst_number: cleanGstin,
         status: 'trial',
       });
       newTenantId = tenantObj._id;
@@ -462,7 +469,10 @@ exports.register = async (req, res, next) => {
         company_name: cleanCompany,
         owner_name: name.trim(),
         email: cleanEmail,
-        phone: req.body.phone || 'N/A',
+        phone: cleanPhone,
+        address: cleanAddress,
+        city_state: cleanCityState,
+        gst_number: cleanGstin,
         status: 'trial',
         created_at: new Date(),
       };
@@ -527,6 +537,10 @@ exports.register = async (req, res, next) => {
         role: normalizedRole,
         tenant_id: newTenantId ? String(newTenantId) : null,
         companyName: newUserObj.companyName,
+        phone: cleanPhone,
+        address: cleanAddress,
+        cityState: cleanCityState,
+        gstin: cleanGstin,
         tenant: tenantObj,
         subscription: subObj,
         subscriptionAllowed: true,
