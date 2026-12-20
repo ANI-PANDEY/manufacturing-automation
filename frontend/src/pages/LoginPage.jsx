@@ -216,11 +216,19 @@ const LoginPage = () => {
     'w-full bg-slate-50/90 border border-slate-200 rounded-xl pl-10 pr-4 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20 transition-all duration-200';
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-cyan-50/50 to-orange-50/40 text-slate-900 flex items-center justify-center p-4 sm:p-6 relative overflow-hidden font-sans">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-cyan-50/40 to-orange-50/30 text-slate-900 flex items-center justify-center p-4 sm:p-6 relative overflow-hidden font-sans">
+      {/* Manufacturing ERP Watermark Background */}
+      <img
+        src="/sahajo-login-bg.jpg"
+        alt=""
+        aria-hidden="true"
+        className="absolute inset-0 w-full h-full object-cover opacity-35 pointer-events-none select-none"
+      />
+      <div className="absolute inset-0 bg-gradient-to-b from-white/45 via-transparent to-white/45 pointer-events-none"></div>
+
       {/* Subtle Sahajo Brand Ambient Glow */}
-      <div className="absolute -top-24 -left-24 w-96 h-96 bg-cyan-300/25 rounded-full blur-3xl pointer-events-none"></div>
+      <div className="absolute -top-24 -left-24 w-96 h-96 bg-cyan-300/20 rounded-full blur-3xl pointer-events-none"></div>
       <div className="absolute -bottom-24 -right-24 w-96 h-96 bg-orange-300/20 rounded-full blur-3xl pointer-events-none"></div>
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[28rem] h-[28rem] bg-purple-300/15 rounded-full blur-3xl pointer-events-none"></div>
 
       {/* Clean Centered Card */}
       <div
@@ -252,33 +260,30 @@ const LoginPage = () => {
           <button
             type="button"
             onClick={() => switchMode('login')}
-            className={`py-2 rounded-xl text-[11px] font-extrabold transition-all duration-200 cursor-pointer ${
-              authMode === 'login'
-                ? 'bg-white text-slate-900 shadow-sm scale-[1.01]'
-                : 'text-slate-500 hover:text-slate-800'
-            }`}
+            className={`py-2 rounded-xl text-[11px] font-extrabold transition-all duration-200 cursor-pointer ${authMode === 'login'
+              ? 'bg-white text-slate-900 shadow-sm scale-[1.01]'
+              : 'text-slate-500 hover:text-slate-800'
+              }`}
           >
             Sign In
           </button>
           <button
             type="button"
             onClick={() => switchMode('register')}
-            className={`py-2 rounded-xl text-[11px] font-extrabold transition-all duration-200 cursor-pointer ${
-              authMode === 'register'
-                ? 'bg-white text-slate-900 shadow-sm scale-[1.01]'
-                : 'text-slate-500 hover:text-slate-800'
-            }`}
+            className={`py-2 rounded-xl text-[11px] font-extrabold transition-all duration-200 cursor-pointer ${authMode === 'register'
+              ? 'bg-white text-slate-900 shadow-sm scale-[1.01]'
+              : 'text-slate-500 hover:text-slate-800'
+              }`}
           >
             Sign Up
           </button>
           <button
             type="button"
             onClick={() => switchMode('forgot')}
-            className={`py-2 rounded-xl text-[11px] font-extrabold transition-all duration-200 cursor-pointer ${
-              authMode === 'forgot'
-                ? 'bg-white text-slate-900 shadow-sm scale-[1.01]'
-                : 'text-slate-500 hover:text-slate-800'
-            }`}
+            className={`py-2 rounded-xl text-[11px] font-extrabold transition-all duration-200 cursor-pointer ${authMode === 'forgot'
+              ? 'bg-white text-slate-900 shadow-sm scale-[1.01]'
+              : 'text-slate-500 hover:text-slate-800'
+              }`}
           >
             Reset PIN
           </button>
@@ -369,11 +374,10 @@ const LoginPage = () => {
                     }
                   }}
                   placeholder="username (gets @sahajo.com) or email"
-                  className={`${inputBaseClass} ${
-                    errorCode === 'USER_NOT_FOUND'
-                      ? 'border-rose-400 bg-rose-50/40 focus:border-rose-500 focus:ring-rose-500/20'
-                      : ''
-                  }`}
+                  className={`${inputBaseClass} ${errorCode === 'USER_NOT_FOUND'
+                    ? 'border-rose-400 bg-rose-50/40 focus:border-rose-500 focus:ring-rose-500/20'
+                    : ''
+                    }`}
                   required
                 />
               </div>
@@ -403,11 +407,10 @@ const LoginPage = () => {
                     }
                   }}
                   placeholder="••••••••"
-                  className={`w-full bg-slate-50/90 border rounded-xl pl-10 pr-10 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 transition-all duration-200 ${
-                    errorCode === 'INVALID_PASSWORD'
-                      ? 'border-rose-400 bg-rose-50/40 focus:border-rose-500 focus:ring-rose-500/20'
-                      : 'border-slate-200 focus:border-cyan-500 focus:ring-cyan-500/20'
-                  }`}
+                  className={`w-full bg-slate-50/90 border rounded-xl pl-10 pr-10 py-2.5 text-xs text-slate-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 transition-all duration-200 ${errorCode === 'INVALID_PASSWORD'
+                    ? 'border-rose-400 bg-rose-50/40 focus:border-rose-500 focus:ring-rose-500/20'
+                    : 'border-slate-200 focus:border-cyan-500 focus:ring-cyan-500/20'
+                    }`}
                   required
                 />
                 <button
