@@ -352,22 +352,17 @@ export const AuthProvider = ({ children }) => {
         return { success: false, message: res.data?.message || 'Registration failed' };
       }
     } catch (err) {
-      // Local registration fallback if server is offline
-      const fallbackUser = {
-        id: `usr_${Date.now()}`,
-        name: payload.name,
-        email: payload.email,
-        role: payload.role || 'ADMIN',
-        companyName: payload.companyName || 'Sahajo Enterprise',
-      };
-      const fallbackToken = `offline_token_${Date.now()}`;
-      localStorage.setItem('erp_token', fallbackToken);
-      localStorage.setItem('erp_user_backup', JSON.stringify(fallbackUser));
-      setToken(fallbackToken);
-      setUser(fallbackUser);
-      setIsAuthenticated(true);
       setLoading(false);
-      return { success: true };
+      const errMsg =
+        err.response?.data?.message ||
+        (err.code === 'ERR_NETWORK' || !err.response
+          ? 'Unable to reach the server. Please ensure the backend is running and try again.'
+          : err.message || 'Registration failed. Please try again.');
+      return {
+        success: false,
+        code: err.response?.data?.code || null,
+        message: errMsg,
+      };
     }
   };
 
