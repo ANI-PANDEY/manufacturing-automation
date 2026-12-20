@@ -76,7 +76,7 @@ const SuperAdminOverview = () => {
       });
       return unsubscribe;
     } else {
-      const interval = setInterval(fetchOverview, 30000);
+      const interval = setInterval(fetchOverview, 15000);
       return () => clearInterval(interval);
     }
   }, []);
@@ -330,7 +330,14 @@ const SuperAdminOverview = () => {
                     <tr key={t._id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
                       <td className="py-3 px-4">
                         <p className="font-extrabold text-slate-900 dark:text-white">{t.company_name}</p>
-                        <p className="text-[11px] text-slate-500">{t.owner_name}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {t.owner_name}
+                          {t.userCount > 0 && (
+                            <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                              {t.userCount} {t.userCount === 1 ? 'user' : 'users'}
+                            </span>
+                          )}
+                        </p>
                       </td>
                       <td className="py-3 px-4">
                         <p className="font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200">
@@ -346,8 +353,13 @@ const SuperAdminOverview = () => {
                       <td className="py-3 px-4">
                         <p className="font-bold text-indigo-600 dark:text-indigo-400">{t.plan?.name || 'None'}</p>
                         <p className="text-[11px] font-mono text-slate-500">
-                          {t.plan ? formatCurrency(t.plan.price) : '-'}
+                          {t.plan ? `${formatCurrency(t.plan.price)} / ${t.plan.billing_cycle || 'mo'}` : '-'}
                         </p>
+                        {sub && (
+                          <p className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                            Paid: {formatCurrency(sub.amount_paid || 0)}
+                          </p>
+                        )}
                       </td>
                       <td className="py-3 px-4 font-mono text-[11px] text-slate-500">
                         {sub?.start_date ? new Date(sub.start_date).toLocaleDateString('en-IN') : '-'}

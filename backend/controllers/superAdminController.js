@@ -90,12 +90,14 @@ const buildEnrichedTenants = async () => {
     }
 
     const totalRevenueFromTenant = tenantSubs.reduce((sum, s) => sum + (Number(s.amount_paid) || 0), 0);
+    const tenantUsers = users.filter((u) => String(u.tenant_id) === String(t._id));
 
     return {
       ...t,
       login_identifier: primaryUser?.email || t.email,
       auth_provider: 'email',
       user_role: primaryUser?.role || 'tenant_admin',
+      userCount: Math.max(tenantUsers.length, primaryUser ? 1 : 0),
       latestSubscription: latestSub
         ? {
             ...latestSub,

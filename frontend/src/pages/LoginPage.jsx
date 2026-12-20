@@ -9,7 +9,6 @@ import {
   AlertCircle,
   ArrowRight,
   ArrowLeft,
-  Sparkles,
   Building2,
   CheckCircle2,
   ShieldAlert,
@@ -54,15 +53,6 @@ const LoginPage = () => {
     setErrorMsg('');
     setErrorCode(null);
     setSuccessMsg('');
-  };
-
-  const fillAdminCredentials = () => {
-    setEmail('admin@sahajo.com');
-    setPassword('admin123');
-    setSecretCode('1234');
-    setErrorMsg('');
-    setErrorCode(null);
-    showToast('Demo admin credentials filled', 'info', 2000);
   };
 
   const handleLogin = async (e) => {
@@ -232,9 +222,8 @@ const LoginPage = () => {
 
       {/* Clean Centered Card */}
       <div
-        className={`w-full ${
-          authMode === 'register' ? 'max-w-lg' : 'max-w-md'
-        } bg-white/95 backdrop-blur-xl border border-slate-200/80 rounded-3xl shadow-2xl shadow-slate-200/70 overflow-hidden z-10 p-6 sm:p-8 animate-fadeIn transition-all duration-200`}
+        className={`w-full ${authMode === 'register' ? 'max-w-lg' : 'max-w-md'
+          } bg-white/95 backdrop-blur-xl border border-slate-200/80 rounded-3xl shadow-2xl shadow-slate-200/70 overflow-hidden z-10 p-6 sm:p-8 animate-fadeIn transition-all duration-200`}
       >
         {/* Clean Sahajo Logo Header (No distracting side text) */}
         <div className="text-center mb-6">
@@ -288,28 +277,6 @@ const LoginPage = () => {
             Reset PIN
           </button>
         </div>
-
-        {/* 1-Click Demo Admin Pill (Login Mode Only) */}
-        {authMode === 'login' && (
-          <div className="mb-4 p-3 rounded-2xl bg-gradient-to-r from-cyan-50/90 to-sky-50/80 border border-cyan-200/80 flex items-center justify-between gap-2 transition hover:border-cyan-300">
-            <div className="flex items-center space-x-2.5">
-              <div className="w-7 h-7 rounded-lg bg-cyan-500/15 text-cyan-700 flex items-center justify-center shrink-0">
-                <Sparkles className="w-4 h-4" />
-              </div>
-              <div>
-                <p className="text-xs font-extrabold text-slate-900">Quick Demo Admin</p>
-                <p className="text-[11px] text-slate-600 font-medium">admin@sahajo.com • admin123</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={fillAdminCredentials}
-              className="text-xs font-extrabold bg-slate-900 hover:bg-slate-800 active:scale-95 text-white px-3 py-1.5 rounded-xl shadow-sm transition cursor-pointer shrink-0"
-            >
-              1-Click Fill
-            </button>
-          </div>
-        )}
 
         {/* Distinct Inline Feedback Messages */}
         {errorMsg && (
