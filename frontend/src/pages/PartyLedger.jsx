@@ -107,7 +107,10 @@ const PartyLedger = ({ parties = [], selectedPartyId: initialPartyId = '', onOpe
     try {
       const res = await historicalBillService.getPrintData(row.refNo);
       if (res.data?.success && res.data.data) {
-        setSelectedInvoice(res.data.data);
+        setSelectedInvoice({
+          ...res.data.data,
+          date: res.data.data.date || row.date,
+        });
         setIsPrintModalOpen(true);
         return;
       }

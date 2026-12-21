@@ -428,8 +428,9 @@ const getHistoricalBillPrintData = async (req, res) => {
         billId: bill._id,
         billNumber: bill.billNumber,
         invoiceNumber: bill.billNumber,
-        date: bill.date,
-        formattedDate: new Date(bill.date).toLocaleDateString('en-IN', {
+        date: bill.date || bill.createdAt,
+        createdAt: bill.createdAt || bill.date,
+        formattedDate: new Date(bill.date || bill.createdAt).toLocaleDateString('en-IN', {
           day: '2-digit',
           month: 'short',
           year: 'numeric',
@@ -444,6 +445,7 @@ const getHistoricalBillPrintData = async (req, res) => {
         },
         items: items.map((it, idx) => ({
           srNo: idx + 1,
+          date: it.date || bill.date || bill.createdAt,
           description: it.description || it.particulars || 'Goods Invoiced',
           bags: Number(it.bags) || 0,
           qtyPerBag: round2(Number(it.qtyPerBag) || 0),
@@ -474,6 +476,7 @@ const getHistoricalBillPrintData = async (req, res) => {
         billId: order._id,
         billNumber: order.orderNumber,
         date: order.orderDate || order.createdAt,
+        createdAt: order.createdAt || order.orderDate,
         formattedDate: new Date(order.orderDate || order.createdAt).toLocaleDateString('en-IN', {
           day: '2-digit',
           month: 'short',
@@ -489,6 +492,7 @@ const getHistoricalBillPrintData = async (req, res) => {
         },
         items: items.map((it, idx) => ({
           srNo: idx + 1,
+          date: it.date || order.orderDate || order.createdAt,
           description: it.productName || it.product?.name || 'Goods Invoiced',
           bags: Number(it.bags) || 0,
           qtyPerBag: round2(Number(it.qtyPerBag) || 0),
