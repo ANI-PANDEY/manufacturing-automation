@@ -29,6 +29,15 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
     month: '2-digit',
     year: 'numeric',
   });
+  const createdDateStr = billData.createdAt
+    ? new Date(billData.createdAt).toLocaleString('en-IN', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : formattedDate;
 
   const totalBags = items.reduce((sum, it) => sum + (Number(it.bags) || 0), 0);
   const totalWeight =
@@ -113,7 +122,8 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
               <p className="font-extrabold text-slate-900">Plant Unit / Invoice Ref:</p>
               <p className="font-semibold text-slate-800">{currentCompanyName}</p>
               <p className="text-slate-600 font-mono">Inv No: #{billNumber}</p>
-              <p className="text-slate-600 font-mono">Date: {formattedDate}</p>
+              <p className="text-slate-600 font-mono">Bill Date: {formattedDate}</p>
+              <p className="text-slate-500 font-mono text-[10px]">Created: {createdDateStr}</p>
             </div>
             <div className="p-2.5 space-y-0.5">
               <p className="font-extrabold text-slate-900">Dispatch From:</p>
@@ -159,6 +169,7 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
               <thead>
                 <tr className="bg-[#486880] text-white font-bold">
                   <th className="py-1.5 px-2 border border-slate-400/50 text-center w-9">S.No</th>
+                  <th className="py-1.5 px-2 border border-slate-400/50 text-center">Date</th>
                   <th className="py-1.5 px-2 border border-slate-400/50 text-left">Item Code</th>
                   <th className="py-1.5 px-2 border border-slate-400/50 text-left">Product Description</th>
                   <th className="py-1.5 px-2 border border-slate-400/50 text-center">Bags / Batch</th>
@@ -172,16 +183,27 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
               <tbody>
                 {items.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-6 text-center text-slate-400">
+                    <td colSpan={10} className="py-6 text-center text-slate-400">
                       No line items recorded.
                     </td>
                   </tr>
                 ) : (
                   items.map((it, idx) => {
                     const itemCode = it.sku || it.itemCode || `ITM-${String(idx + 1).padStart(4, '0')}`;
+                    const rawRowDate = it.date || it.billDate || it.entryDate;
+                    const rowDate = rawRowDate
+                      ? new Date(rawRowDate).toLocaleDateString('en-IN', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          year: 'numeric',
+                        })
+                      : formattedDate;
                     return (
                       <tr key={it._id || idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
                         <td className="py-1.5 px-2 border border-slate-300 text-center font-mono">{idx + 1}</td>
+                        <td className="py-1.5 px-2 border border-slate-300 text-center font-mono text-slate-700 whitespace-nowrap">
+                          {rowDate}
+                        </td>
                         <td className="py-1.5 px-2 border border-slate-300 font-mono text-slate-700">{itemCode}</td>
                         <td className="py-1.5 px-2 border border-slate-300 font-bold text-slate-900">
                           {it.description || 'Goods Item'}
@@ -211,7 +233,7 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
               </tbody>
               <tfoot>
                 <tr className="bg-slate-100 font-extrabold text-slate-900">
-                  <td colSpan={3} className="py-1.5 px-2 border border-slate-300 text-right uppercase">Total</td>
+                  <td colSpan={4} className="py-1.5 px-2 border border-slate-300 text-right uppercase">Total</td>
                   <td className="py-1.5 px-2 border border-slate-300 text-center font-mono">
                     {totalBags > 0 ? `${totalBags} Bags` : '-'}
                   </td>

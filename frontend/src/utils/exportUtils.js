@@ -375,14 +375,19 @@ export const exportInvoiceToExcel = (order, companyName = 'Manufacturing ERP Ent
     ['Transporter Name', order.transporterName || 'Self / Direct', '', 'LR No', order.lrNumber || order.orderNumber || '-', '', 'Lorry / Vehicle No', order.vehicleNumber || order.lorryNumber || 'As Dispatched', '', 'LR Date', invoiceDate, ''],
     ['Delivery Note', order.dispatchNotes || 'Standard Dispatch', '', '', '', '', '', '', '', '', '', ''],
     [],
-    ['S.No', 'Item Code', 'Product Description', 'Bags / Batch', 'Net Wt / Qty', 'Qty / Bag', 'Unit', 'Base Rate (INR)', 'Taxable Amt (INR)', `CGST ${halfTaxRate}%`, `SGST ${halfTaxRate}%`, 'Total (INR)'],
+    ['S.No', 'Date', 'Item Code', 'Product Description', 'Bags / Batch', 'Net Wt / Qty', 'Qty / Bag', 'Unit', 'Base Rate (INR)', 'Taxable Amt (INR)', `CGST ${halfTaxRate}%`, `SGST ${halfTaxRate}%`, 'Total (INR)'],
     ...items.map((item, idx) => {
       const rowTaxable = Number(item.subtotal) || (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
       const rowCgst = Math.round(rowTaxable * (halfTaxRate / 100) * 100) / 100;
       const rowSgst = Math.round(rowTaxable * (halfTaxRate / 100) * 100) / 100;
       const rowTotal = Math.round((rowTaxable + rowCgst + rowSgst) * 100) / 100;
+      const rawRowDate = item.date || item.billDate || item.entryDate;
+      const rowDate = rawRowDate
+        ? new Date(rawRowDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+        : invoiceDate;
       return [
         idx + 1,
+        rowDate,
         item.sku || item.itemCode || `ITM-${String(idx + 1).padStart(4, '0')}`,
         item.productName || item.product?.productName || 'Goods Item',
         Number(item.bags) > 0 ? `${Number(item.bags)} Bags` : item.batchNo || '-',
@@ -396,7 +401,7 @@ export const exportInvoiceToExcel = (order, companyName = 'Manufacturing ERP Ent
         rowTotal,
       ];
     }),
-    ['', '', 'TOTAL', totalBags > 0 ? `${totalBags} Bags` : '-', totalQty, '', '', 'Subtotal', subtotalAmount, cgstTotal, sgstTotal, totalAmount],
+    ['', '', '', 'TOTAL', totalBags > 0 ? `${totalBags} Bags` : '-', totalQty, '', '', 'Subtotal', subtotalAmount, cgstTotal, sgstTotal, totalAmount],
     [],
     ['', '', '', '', '', '', '', '', '', '', 'Grand Total (INR)', totalAmount],
     ['', '', '', '', '', '', '', '', '', '', 'Amount Paid (INR)', Number(order.paidAmount) || 0],
@@ -459,19 +464,26 @@ export const exportHistoricalBillToExcel = (billData, companyName = 'Manufacturi
     ['Transporter Name', billData.transporterName || 'Self / Direct', 'LR No', billData.lrNumber || billNumber, 'Lorry / Vehicle No', billData.vehicleNumber || billData.lorryNumber || 'As Dispatched', 'LR Date', formattedDate, ''],
     ['Delivery Note', billData.notes || 'Standard Dispatch', '', '', '', '', '', '', ''],
     [],
-    ['S.No', 'Item Code', 'Product Description', 'Bags / Batch', 'Net Wt (kg)', 'Qty / Bag (kg)', 'Unit', 'Rate (INR/kg)', 'Amount (INR)'],
-    ...items.map((it, idx) => [
-      idx + 1,
-      it.sku || it.itemCode || `ITM-${String(idx + 1).padStart(4, '0')}`,
-      it.description || 'Goods Item',
-      Number(it.bags) > 0 ? `${Number(it.bags)} Bags` : it.batchNo || '-',
-      Number(it.totalWeight) || 0,
-      Number(it.qtyPerBag) > 0 ? Number(it.qtyPerBag) : '-',
-      it.unit || 'KG',
-      Number(it.rate) || 0,
-      Number(it.amount) || 0,
-    ]),
-    ['', '', 'TOTAL', totalBags > 0 ? `${totalBags} Bags` : '-', totalWeight, '', '', 'Bill Total', subTotal],
+    ['S.No', 'Date', 'Item Code', 'Product Description', 'Bags / Batch', 'Net Wt (kg)', 'Qty / Bag (kg)', 'Unit', 'Rate (INR/kg)', 'Amount (INR)'],
+    ...items.map((it, idx) => {
+      const rawRowDate = it.date || it.billDate || it.entryDate;
+      const rowDate = rawRowDate
+        ? new Date(rawRowDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+        : formattedDate;
+      return [
+        idx + 1,
+        rowDate,
+        it.sku || it.itemCode || `ITM-${String(idx + 1).padStart(4, '0')}`,
+        it.description || 'Goods Item',
+        Number(it.bags) > 0 ? `${Number(it.bags)} Bags` : it.batchNo || '-',
+        Number(it.totalWeight) || 0,
+        Number(it.qtyPerBag) > 0 ? Number(it.qtyPerBag) : '-',
+        it.unit || 'KG',
+        Number(it.rate) || 0,
+        Number(it.amount) || 0,
+      ];
+    }),
+    ['', '', '', 'TOTAL', totalBags > 0 ? `${totalBags} Bags` : '-', totalWeight, '', '', 'Bill Total', subTotal],
     [],
     ['', '', '', '', '', '', '', 'Bill Total (INR)', subTotal],
     ['', '', '', '', '', '', '', 'Paid / Adv (INR)', paymentReceived],

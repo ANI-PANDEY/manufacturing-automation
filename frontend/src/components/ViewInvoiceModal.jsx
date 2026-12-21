@@ -37,6 +37,15 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
   const invoiceDate = order.orderDate
     ? new Date(order.orderDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
     : '-';
+  const createdDateStr = order.createdAt
+    ? new Date(order.createdAt).toLocaleString('en-IN', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : invoiceDate;
 
   const handlePrint = () => {
     printElementById('printable-invoice', `Invoice_${order.orderNumber || 'Bill'}`);
@@ -167,7 +176,8 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
               <p className="font-extrabold text-slate-900">Plant Unit / Invoice Ref:</p>
               <p className="font-semibold text-slate-800">{currentCompanyName}</p>
               <p className="text-slate-600 font-mono">Inv No: {order.orderNumber}</p>
-              <p className="text-slate-600 font-mono">Date: {invoiceDate}</p>
+              <p className="text-slate-600 font-mono">Bill Date: {invoiceDate}</p>
+              <p className="text-slate-500 font-mono text-[10px]">Created: {createdDateStr}</p>
             </div>
             <div className="p-2.5 space-y-0.5">
               <p className="font-extrabold text-slate-900">Dispatch From:</p>
@@ -213,6 +223,7 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
               <thead>
                 <tr className="bg-[#486880] text-white font-bold">
                   <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-center w-9">S.No</th>
+                  <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-center">Date</th>
                   <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-left">Item Code</th>
                   <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-left">Product Description</th>
                   <th rowSpan={2} className="py-1.5 px-2 border border-slate-400/50 text-center">Bags / Batch</th>
@@ -236,9 +247,16 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
                   const rowSgst = Math.round(rowTaxable * (halfTaxRate / 100) * 100) / 100;
                   const rowTotal = Math.round((rowTaxable + rowCgst + rowSgst) * 100) / 100;
                   const itemCode = item.sku || item.itemCode || `ITM-${String(idx + 1).padStart(4, '0')}`;
+                  const rawRowDate = item.date || item.billDate || item.entryDate;
+                  const rowDate = rawRowDate
+                    ? new Date(rawRowDate).toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                    : invoiceDate;
                   return (
                     <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
                       <td className="py-1.5 px-2 border border-slate-300 text-center font-mono">{idx + 1}</td>
+                      <td className="py-1.5 px-2 border border-slate-300 text-center font-mono text-slate-700 whitespace-nowrap">
+                        {rowDate}
+                      </td>
                       <td className="py-1.5 px-2 border border-slate-300 font-mono text-slate-700">{itemCode}</td>
                       <td className="py-1.5 px-2 border border-slate-300 font-bold text-slate-900">
                         {item.productName || item.product?.productName || 'Goods Item'}
@@ -276,7 +294,7 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
               </tbody>
               <tfoot>
                 <tr className="bg-slate-100 font-extrabold text-slate-900">
-                  <td colSpan={3} className="py-1.5 px-2 border border-slate-300 text-right uppercase">Total</td>
+                  <td colSpan={4} className="py-1.5 px-2 border border-slate-300 text-right uppercase">Total</td>
                   <td className="py-1.5 px-2 border border-slate-300 text-center font-mono">
                     {totalBags > 0 ? `${totalBags} Bags` : '-'}
                   </td>
