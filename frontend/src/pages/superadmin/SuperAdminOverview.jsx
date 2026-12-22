@@ -16,6 +16,7 @@ import { isSupabaseConfigured } from '../../lib/supabaseClient';
 import { formatCurrency } from '../../utils/exportUtils';
 import { useAuth } from '../../context/AuthContext';
 import TenantDrawerModal from '../../components/superadmin/TenantDrawerModal';
+import PaginationBar from '../../components/PaginationBar';
 
 const SuperAdminOverview = () => {
   const navigate = useNavigate();
@@ -35,10 +36,12 @@ const SuperAdminOverview = () => {
   const [tenants, setTenants] = useState([]);
   const [plans, setPlans] = useState([]);
 
-  // Filters
+  // Filters & Pagination
   const [search, setSearch] = useState('');
   const [planFilter, setPlanFilter] = useState('all');
   const [statusTab, setStatusTab] = useState('all');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Drawer
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -98,6 +101,15 @@ const SuperAdminOverview = () => {
     });
   }, [tenants, statusTab, planFilter, search]);
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, planFilter, statusTab]);
+
+  const paginatedTenants = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredTenants.slice(start, start + pageSize);
+  }, [filteredTenants, currentPage, pageSize]);
+
   const handleImpersonate = async (tenant) => {
     try {
       if (isSupabaseConfigured) {
@@ -116,20 +128,20 @@ const SuperAdminOverview = () => {
     if (days === null || days === undefined) return <span className="text-slate-400 text-xs">-</span>;
     if (days > 15) {
       return (
-        <span className="px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+        <span className="inline-flex items-center whitespace-nowrap px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
           {days} days left
         </span>
       );
     }
     if (days >= 0) {
       return (
-        <span className="px-2.5 py-1 rounded-full text-[10px] font-black bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+        <span className="inline-flex items-center whitespace-nowrap px-2.5 py-1 rounded-full text-[10px] font-black bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
           {days === 0 ? 'Expires today' : `${days} days left`}
         </span>
       );
     }
     return (
-      <span className="px-2.5 py-1 rounded-full text-[10px] font-black bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
+      <span className="inline-flex items-center whitespace-nowrap px-2.5 py-1 rounded-full text-[10px] font-black bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
         Expired {Math.abs(days)}d ago
       </span>
     );
@@ -144,7 +156,7 @@ const SuperAdminOverview = () => {
       suspended: 'bg-slate-500/20 text-slate-600 dark:text-slate-400 border-slate-500/30',
     };
     return (
-      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border ${map[status] || map.trial}`}>
+      <span className={`inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase border ${map[status] || map.trial}`}>
         {String(status || 'trial').replace('_', ' ')}
       </span>
     );
@@ -324,7 +336,7 @@ const SuperAdminOverview = () => {
                   </td>
                 </tr>
               ) : (
-                filteredTenants.map((t) => {
+                paginatedTenants.map((t) => {
                   const sub = t.latestSubscription;
                   return (
                     <tr key={t._id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
@@ -403,6 +415,16 @@ const SuperAdminOverview = () => {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          totalItems={filteredTenants.length}
+          currentPage={currentPage}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={(sz) => {
+            setPageSize(sz);
+            setCurrentPage(1);
+          }}
+        />
       </div>
 
       {/* Slide-Over Management / Onboarding Drawer */}

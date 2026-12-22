@@ -25,6 +25,7 @@ import { useLanguage } from '../context/LanguageContext';
 import HistoricalBillPrintModal from '../components/HistoricalBillPrintModal';
 import EditPaymentModal from '../components/EditPaymentModal';
 import EditHistoricalBillModal from '../components/EditHistoricalBillModal';
+import PaginationBar from '../components/PaginationBar';
 
 const PartyLedger = ({ parties = [], selectedPartyId: initialPartyId = '', onOpenPaymentModal, refreshTrigger }) => {
   const { user } = useAuth();
@@ -33,6 +34,8 @@ const PartyLedger = ({ parties = [], selectedPartyId: initialPartyId = '', onOpe
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const [ledgerData, setLedgerData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -202,11 +205,15 @@ const PartyLedger = ({ parties = [], selectedPartyId: initialPartyId = '', onOpe
     );
   });
 
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedPartyId, startDate, endDate, searchQuery]);
+
   return (
     <div className="space-y-6 font-sans">
       {/* Top Filter Bar */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-lg space-y-4 transition-colors">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           {/* Party Selector */}
           <div className="flex-1 min-w-[280px]">
             <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">
@@ -259,16 +266,18 @@ const PartyLedger = ({ parties = [], selectedPartyId: initialPartyId = '', onOpe
           </div>
 
           {/* Quick Date Pills */}
-          <div className="flex items-center space-x-1.5 pt-4 lg:pt-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
             <button
+              type="button"
               onClick={() => handleQuickDateFilter(0)}
-              className="text-xs bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3 py-2 rounded-xl font-bold border border-slate-200 dark:border-slate-700 transition"
+              className="h-[34px] inline-flex items-center justify-center whitespace-nowrap text-xs bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3.5 rounded-xl font-bold border border-slate-200 dark:border-slate-700 transition cursor-pointer"
             >
               {t('filterAll')}
             </button>
             <button
+              type="button"
               onClick={() => handleQuickDateFilter(30)}
-              className="text-xs bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 px-3 py-2 rounded-xl font-bold border border-indigo-200 dark:border-indigo-800/50 transition"
+              className="h-[34px] inline-flex items-center justify-center whitespace-nowrap text-xs bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 px-3.5 rounded-xl font-bold border border-indigo-200 dark:border-indigo-800/50 transition cursor-pointer"
             >
               {t('filter30Days')}
             </button>
@@ -474,7 +483,9 @@ const PartyLedger = ({ parties = [], selectedPartyId: initialPartyId = '', onOpe
                       </td>
                     </tr>
                   ) : (
-                    filteredEvents.map((row, idx) => {
+                    filteredEvents
+                      .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                      .map((row, idx) => {
                       const isOpening = row.type === 'OPENING_BALANCE';
                       const isDispatch = row.type === 'DISPATCH';
                       const isPayment = !isOpening && (row.type === 'PAYMENT' || row.credit > 0 || row.refNo?.startsWith('RCP-') || row.refNo?.startsWith('TX-'));
@@ -615,6 +626,16 @@ const PartyLedger = ({ parties = [], selectedPartyId: initialPartyId = '', onOpe
                 </tbody>
               </table>
             </div>
+            <PaginationBar
+              totalItems={filteredEvents.length}
+              currentPage={currentPage}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(sz) => {
+                setPageSize(sz);
+                setCurrentPage(1);
+              }}
+            />
           </div>
         </>
       )}
