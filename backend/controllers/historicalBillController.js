@@ -475,6 +475,7 @@ const getHistoricalBillPrintData = async (req, res) => {
       const printData = {
         billId: order._id,
         billNumber: order.orderNumber,
+        dispatchBranch: order.dispatchBranch || 'Main Plant',
         date: order.orderDate || order.createdAt,
         createdAt: order.createdAt || order.orderDate,
         formattedDate: new Date(order.orderDate || order.createdAt).toLocaleDateString('en-IN', {

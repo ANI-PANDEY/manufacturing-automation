@@ -103,6 +103,11 @@ const orderSchema = new mongoose.Schema(
       enum: ['UNPAID', 'PARTIAL', 'PAID'],
       default: 'UNPAID',
     },
+    dispatchBranch: {
+      type: String,
+      trim: true,
+      default: 'Main Plant',
+    },
     dispatchNotes: {
       type: String,
       trim: true,

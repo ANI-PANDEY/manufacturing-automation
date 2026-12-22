@@ -12,7 +12,7 @@ const { round2 } = require('../utils/mathUtils');
  */
 const createOrder = async (req, res) => {
   try {
-    const { partyId, orderDate, items, taxRate = 18, dispatchNotes } = req.body;
+    const { partyId, orderDate, items, taxRate = 18, dispatchBranch, dispatchNotes } = req.body;
     const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
     const userFilter = req.userFilter || {};
     const userId = mongoose.Types.ObjectId.isValid(req.userId)
@@ -114,6 +114,7 @@ const createOrder = async (req, res) => {
       paidAmount: 0,
       balanceDue: totalAmount,
       paymentStatus: 'UNPAID',
+      dispatchBranch: (dispatchBranch && String(dispatchBranch).trim()) || 'Main Plant',
       dispatchNotes: dispatchNotes || '',
     };
 

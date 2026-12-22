@@ -182,6 +182,7 @@ const ViewInvoiceModal = ({ isOpen, onClose, order = null, onDeleteOrder = null 
             <div className="p-2.5 space-y-0.5">
               <p className="font-extrabold text-slate-900">Dispatch From:</p>
               <p className="font-semibold text-slate-800">{currentCompanyName}</p>
+              <p className="text-indigo-700 font-bold">Branch: {order.dispatchBranch || 'Main Plant'}</p>
               <p className="text-slate-600 leading-snug">{companyAddress}</p>
               <p className="text-slate-600 font-mono">GSTIN: {companyGstin}</p>
             </div>

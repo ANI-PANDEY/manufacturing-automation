@@ -185,6 +185,7 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
                 <th className="py-4 px-4">Order Ref #</th>
                 <th className="py-4 px-4">Dispatch Date</th>
                 <th className="py-4 px-4">Party / Customer</th>
+                <th className="py-4 px-4">Dispatch Branch</th>
                 <th className="py-4 px-4 text-right">Subtotal</th>
                 <th className="py-4 px-4 text-right">GST (18%)</th>
                 <th className="py-4 px-4 text-right">Total Amount</th>
@@ -197,7 +198,7 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-700 dark:text-slate-200">
               {filteredOrders.length === 0 ? (
                 <tr>
-                  <td colSpan="10" className="text-center py-12 text-slate-400">
+                  <td colSpan="11" className="text-center py-12 text-slate-400">
                     No dispatch orders found matching criteria.
                   </td>
                 </tr>
@@ -224,6 +225,11 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
                           +91 {ord.party.phone.replace(/\D/g, '').slice(-10)}
                         </div>
                       )}
+                    </td>
+                    <td className="py-4 px-4">
+                      <span className="inline-flex items-center whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/25">
+                        {ord.dispatchBranch || 'Main Plant'}
+                      </span>
                     </td>
                     <td className="py-4 px-4 text-right font-mono text-slate-500 dark:text-slate-400">
                       {formatCurrency(ord.subtotalAmount)}

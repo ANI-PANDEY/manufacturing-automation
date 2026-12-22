@@ -39,7 +39,7 @@ export const getUPIQRCodeImageURL = (upiId, companyName = '', amount = 0, size =
 
 export const shareInvoiceOnWhatsApp = (order, companyName = 'Manufacturing ERP Enterprise', upiId = '') => {
   if (!order) return;
-  
+
   const customerName = order.party?.name || 'Customer';
   const rawPhone = order.party?.phone || '';
   let cleanPhone = rawPhone.replace(/\D/g, '');
@@ -61,8 +61,8 @@ export const shareInvoiceOnWhatsApp = (order, companyName = 'Manufacturing ERP E
 
   const customer10Ph = order.party?.phone ? String(order.party.phone).replace(/\D/g, '').slice(-10) : '';
 
-  const message = 
-`🧾 *TAX INVOICE BILL* from *${companyName}*
+  const message =
+    `🧾 *TAX INVOICE BILL* from *${companyName}*
 ----------------------------------------
 *Invoice No:* ${order.orderNumber}
 *Date:* ${new Date(order.orderDate).toLocaleDateString('en-IN')}
@@ -79,7 +79,7 @@ ${itemsList}
 
 Thank you for your business! 🙏`;
 
-  const waUrl = cleanPhone 
+  const waUrl = cleanPhone
     ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(message)}`
     : `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
 
@@ -101,8 +101,8 @@ export const shareLedgerOnWhatsApp = (ledgerData, companyName = 'Manufacturing E
     upiText = `\n\n⚡ *PAYMENT REMINDER VIA UPI:*\nOfficial UPI VPA: \`${upiId}\`\nPay Outstanding: *₹${ledgerData.closingBalance}*`;
   }
 
-  const message = 
-`📖 *ACCOUNT LEDGER STATEMENT*
+  const message =
+    `📖 *ACCOUNT LEDGER STATEMENT*
 Issued by: *${companyName}*
 ----------------------------------------
 *Customer / Party:* ${party.name}
@@ -119,7 +119,7 @@ Issued by: *${companyName}*
 
 Please review your statement. Thank you! 🙏`;
 
-  const waUrl = cleanPhone 
+  const waUrl = cleanPhone
     ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(message)}`
     : `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
 
@@ -368,7 +368,7 @@ export const exportInvoiceToExcel = (order, companyName = 'Manufacturing ERP Ent
     ['TAX INVOICE - MANUFACTURING DIVISION', '', '', '', '', '', '', '', '', '', '', ''],
     [safeCompanyName.toUpperCase(), '', '', '', '', '', '', '', 'Invoice #', order.orderNumber || '-', 'Date', invoiceDate],
     [],
-    ['Plant Unit / Invoice Ref', safeCompanyName, '', 'Dispatch From', safeCompanyName, '', 'Consignee (Ship To)', order.party?.name || 'N/A', '', 'Buyer (Bill To)', order.party?.name || 'N/A', ''],
+    ['Plant Unit / Invoice Ref', safeCompanyName, '', 'Dispatch From (Branch)', `${safeCompanyName} (${order.dispatchBranch || 'Main Plant'})`, '', 'Consignee (Ship To)', order.party?.name || 'N/A', '', 'Buyer (Bill To)', order.party?.name || 'N/A', ''],
     ['Payment Status', order.paymentStatus || 'UNPAID', '', 'UPI ID', upiId || 'N/A', '', 'GSTIN', order.party?.gstin || 'N/A', '', 'Phone', order.party?.phone ? `+91 ${order.party.phone.replace(/\D/g, '').slice(-10)}` : 'N/A', ''],
     ['Address', order.party?.address || 'N/A', '', '', '', '', '', '', '', '', '', ''],
     [],
@@ -612,21 +612,21 @@ export const exportInvoiceToPDF = (order, companyName = 'Manufacturing ERP Enter
     },
     columnStyles: hasBags
       ? {
-          0: { cellWidth: 10, halign: 'center' },
-          1: { cellWidth: 'auto', halign: 'left' },
-          2: { cellWidth: 22, halign: 'center' },
-          3: { cellWidth: 20, halign: 'center' },
-          4: { cellWidth: 24, halign: 'center' },
-          5: { cellWidth: 26, halign: 'right' },
-          6: { cellWidth: 30, halign: 'right' },
-        }
+        0: { cellWidth: 10, halign: 'center' },
+        1: { cellWidth: 'auto', halign: 'left' },
+        2: { cellWidth: 22, halign: 'center' },
+        3: { cellWidth: 20, halign: 'center' },
+        4: { cellWidth: 24, halign: 'center' },
+        5: { cellWidth: 26, halign: 'right' },
+        6: { cellWidth: 30, halign: 'right' },
+      }
       : {
-          0: { cellWidth: 12, halign: 'center' },
-          1: { cellWidth: 'auto', halign: 'left' },
-          2: { cellWidth: 32, halign: 'center' },
-          3: { cellWidth: 32, halign: 'right' },
-          4: { cellWidth: 38, halign: 'right' },
-        },
+        0: { cellWidth: 12, halign: 'center' },
+        1: { cellWidth: 'auto', halign: 'left' },
+        2: { cellWidth: 32, halign: 'center' },
+        3: { cellWidth: 32, halign: 'right' },
+        4: { cellWidth: 38, halign: 'right' },
+      },
   });
 
   // Financial Breakdown Box & UPI QR Section

@@ -7,6 +7,7 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
   const [partyId, setPartyId] = useState('');
   const [orderDate, setOrderDate] = useState(new Date().toISOString().split('T')[0]);
   const [taxRate, setTaxRate] = useState(18);
+  const [dispatchBranch, setDispatchBranch] = useState('Main Plant');
   const [dispatchNotes, setDispatchNotes] = useState('');
 
   const [availableProducts, setAvailableProducts] = useState([]);
@@ -105,6 +106,7 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
         partyId,
         orderDate,
         taxRate: Number(taxRate) || 0,
+        dispatchBranch: dispatchBranch.trim() || 'Main Plant',
         dispatchNotes,
         items: items.map((i) => ({
           productId: i.productId,
@@ -389,16 +391,30 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
             </div>
           </div>
 
-          {/* Dispatch Notes */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Dispatch & Delivery Remarks</label>
-            <input
-              type="text"
-              placeholder="e.g. Shipped via Transport Co. Vehicle No. MH04AB1234"
-              value={dispatchNotes}
-              onChange={(e) => setDispatchNotes(e.target.value)}
-              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-sky-500"
-            />
+          {/* Dispatch Branch & Notes */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                Dispatch Branch / Plant Unit
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Main Plant, Unit 2 (Pune), Surat Branch"
+                value={dispatchBranch}
+                onChange={(e) => setDispatchBranch(e.target.value)}
+                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-sky-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Dispatch & Delivery Remarks</label>
+              <input
+                type="text"
+                placeholder="e.g. Shipped via Transport Co. Vehicle No. MH04AB1234"
+                value={dispatchNotes}
+                onChange={(e) => setDispatchNotes(e.target.value)}
+                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-sky-500"
+              />
+            </div>
           </div>
 
           {/* Action Buttons */}
