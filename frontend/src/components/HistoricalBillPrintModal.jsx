@@ -117,7 +117,7 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
           </div>
 
           {/* 2. 4-Column Party & Dispatch Details Grid */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 print:grid-cols-4 border border-slate-300 divide-y lg:divide-y-0 lg:divide-x print:divide-y-0 print:divide-x divide-slate-300 text-[11px] bg-white">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 print:grid-cols-4 border border-slate-300 divide-y sm:divide-y-0 sm:divide-x print:divide-y-0 print:divide-x divide-slate-300 text-[11px] bg-white">
             <div className="p-2.5 space-y-0.5">
               <p className="font-extrabold text-slate-900">Plant Unit / Invoice Ref:</p>
               <p className="font-semibold text-slate-800">{currentCompanyName}</p>
@@ -148,19 +148,19 @@ const HistoricalBillPrintModal = ({ isOpen, onClose, billData }) => {
 
           {/* 3. Amber Logistics Strip */}
           <div className="border border-slate-300 overflow-hidden">
-            <div className="grid grid-cols-5 bg-[#ebb052] text-slate-900 font-extrabold text-[10px] sm:text-[11px] divide-x divide-amber-600/30">
+            <div className="grid grid-cols-2 sm:grid-cols-5 print:grid-cols-5 bg-[#ebb052] text-slate-900 font-extrabold text-[10px] sm:text-[11px] divide-x divide-amber-600/30">
               <div className="px-2.5 py-1.5">Transporter Name</div>
               <div className="px-2.5 py-1.5">LR No</div>
               <div className="px-2.5 py-1.5">Lorry / Vehicle No</div>
               <div className="px-2.5 py-1.5">LR Date</div>
-              <div className="px-2.5 py-1.5">Delivery Note</div>
+              <div className="px-2.5 py-1.5 col-span-2 sm:col-span-1">Delivery Note</div>
             </div>
-            <div className="grid grid-cols-5 bg-white text-slate-800 text-[10px] sm:text-[11px] font-mono divide-x divide-slate-200 border-t border-slate-300">
+            <div className="grid grid-cols-2 sm:grid-cols-5 print:grid-cols-5 bg-white text-slate-800 text-[10px] sm:text-[11px] font-mono divide-x divide-slate-200 border-t border-slate-300">
               <div className="px-2.5 py-1.5 truncate">{billData.transporterName || 'Self / Direct'}</div>
               <div className="px-2.5 py-1.5 truncate">{billData.lrNumber || billNumber}</div>
               <div className="px-2.5 py-1.5 truncate">{billData.vehicleNumber || billData.lorryNumber || 'As Dispatched'}</div>
               <div className="px-2.5 py-1.5 truncate">{formattedDate}</div>
-              <div className="px-2.5 py-1.5 truncate font-sans">{billData.notes || 'Standard Dispatch'}</div>
+              <div className="px-2.5 py-1.5 truncate font-sans col-span-2 sm:col-span-1">{billData.notes || 'Standard Dispatch'}</div>
             </div>
           </div>
 

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   LayoutDashboard,
   BookOpen,
@@ -6,11 +6,22 @@ import {
   ShoppingBag,
   Boxes,
   Plus,
+  X,
+  ShoppingCart,
+  CreditCard,
+  PackagePlus,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 
-const MobileBottomNav = ({ activeTab, setActiveTab, onOpenPaymentModal, onOpenOrderModal }) => {
+const MobileBottomNav = ({
+  activeTab,
+  setActiveTab,
+  onOpenPaymentModal,
+  onOpenOrderModal,
+  onOpenInwardModal,
+}) => {
   const { t } = useLanguage();
+  const [quickMenuOpen, setQuickMenuOpen] = useState(false);
 
   const navItems = [
     {
@@ -55,47 +66,117 @@ const MobileBottomNav = ({ activeTab, setActiveTab, onOpenPaymentModal, onOpenOr
     },
   ];
 
+  const renderTabButton = (item) => {
+    const Icon = item.icon;
+    const isActive = activeTab === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => {
+          setQuickMenuOpen(false);
+          setActiveTab(item.id);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all relative ${
+          isActive
+            ? `${item.activeColor} font-black`
+            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
+        }`}
+      >
+        <div
+          className={`w-8 h-7 flex items-center justify-center rounded-lg transition-all ${
+            isActive ? item.activeBg : 'bg-transparent'
+          }`}
+        >
+          <Icon className={`w-4 h-4 ${isActive ? 'stroke-[2.5]' : 'stroke-2'}`} />
+        </div>
+        <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[54px]">
+          {item.shortLabel}
+        </span>
+      </button>
+    );
+  };
+
   return (
-    <nav
-      aria-label="Mobile Navigation"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-t border-slate-200/90 dark:border-slate-800/90 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.5)] px-2 py-1.5 transition-colors"
-      style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
-    >
-      <div className="flex items-center justify-around max-w-lg mx-auto">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          return (
+    <>
+      {/* Quick Action Popover Menu on Mobile */}
+      {quickMenuOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-xs"
+          onClick={() => setQuickMenuOpen(false)}
+        >
+          <div
+            className="fixed bottom-20 left-1/2 -translate-x-1/2 w-[90%] max-w-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-2.5 space-y-1.5 z-40 animate-fadeIn"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 px-2 pt-1">
+              Quick Actions
+            </p>
             <button
-              key={item.id}
+              type="button"
               onClick={() => {
-                setActiveTab(item.id);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                setQuickMenuOpen(false);
+                onOpenOrderModal && onOpenOrderModal();
               }}
-              className={`flex-1 flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-all relative ${
-                isActive
-                  ? `${item.activeColor} font-black scale-105`
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
-              }`}
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 text-xs font-extrabold"
             >
-              <div
-                className={`w-9 h-7 flex items-center justify-center rounded-lg transition-all ${
-                  isActive ? item.activeBg : 'bg-transparent'
-                }`}
-              >
-                <Icon className={`w-4 h-4 ${isActive ? 'stroke-[2.5]' : 'stroke-2'}`} />
-              </div>
-              <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[64px]">
-                {item.shortLabel}
-              </span>
-              {isActive && (
-                <span className="w-1.5 h-1.5 rounded-full bg-current absolute bottom-0 shadow-sm"></span>
-              )}
+              <ShoppingCart className="w-4 h-4 shrink-0" />
+              <span>{t('createDispatch') || 'Create Dispatch Invoice'}</span>
             </button>
-          );
-        })}
-      </div>
-    </nav>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickMenuOpen(false);
+                onOpenPaymentModal && onOpenPaymentModal('');
+              }}
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-extrabold"
+            >
+              <CreditCard className="w-4 h-4 shrink-0" />
+              <span>{t('receivePayment') || 'Receive Payment'}</span>
+            </button>
+            {onOpenInwardModal && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickMenuOpen(false);
+                  onOpenInwardModal();
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 text-xs font-extrabold"
+              >
+                <PackagePlus className="w-4 h-4 shrink-0" />
+                <span>{t('inwardStock') || 'Inward Stock'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <nav
+        aria-label="Mobile Navigation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-t border-slate-200/90 dark:border-slate-800/90 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.5)] px-1.5 py-1.5 transition-colors"
+        style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+      >
+        <div className="flex items-center justify-around max-w-lg mx-auto gap-0.5">
+          {renderTabButton(navItems[0])}
+          {renderTabButton(navItems[1])}
+
+          {/* Center Quick Action + Button */}
+          <button
+            type="button"
+            onClick={() => setQuickMenuOpen((prev) => !prev)}
+            aria-label="Quick Actions"
+            className="mx-1 w-11 h-11 rounded-2xl bg-gradient-to-tr from-cyan-600 via-sky-600 to-indigo-600 text-white shadow-lg shadow-sky-500/30 flex items-center justify-center shrink-0 active:scale-95 transition"
+          >
+            {quickMenuOpen ? <X className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
+          </button>
+
+          {renderTabButton(navItems[2])}
+          {renderTabButton(navItems[3])}
+          {renderTabButton(navItems[4])}
+        </div>
+      </nav>
+    </>
   );
 };
 

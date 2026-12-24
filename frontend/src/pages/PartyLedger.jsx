@@ -215,7 +215,7 @@ const PartyLedger = ({ parties = [], selectedPartyId: initialPartyId = '', onOpe
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-lg space-y-4 transition-colors">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           {/* Party Selector */}
-          <div className="flex-1 min-w-[280px]">
+          <div className="flex-1 min-w-0 sm:min-w-[260px]">
             <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">
               Select B2B Party / Customer
             </label>
@@ -243,24 +243,24 @@ const PartyLedger = ({ parties = [], selectedPartyId: initialPartyId = '', onOpe
           </div>
 
           {/* Date Range Inputs */}
-          <div className="flex items-center space-x-2">
-            <div>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="flex-1 min-w-[130px] sm:flex-none">
               <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">From Date</label>
               <input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full sm:w-auto bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
-            <span className="text-slate-400 mt-5">-</span>
-            <div>
+            <span className="text-slate-400 pb-2 hidden sm:inline">-</span>
+            <div className="flex-1 min-w-[130px] sm:flex-none">
               <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">To Date</label>
               <input
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full sm:w-auto bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
           </div>

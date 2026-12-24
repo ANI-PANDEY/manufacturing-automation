@@ -282,6 +282,7 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
         setActiveTab={setActiveTab}
         onOpenPaymentModal={handleOpenPaymentModal}
         onOpenOrderModal={() => setIsOrderModalOpen(true)}
+        onOpenInwardModal={() => setIsInwardModalOpen(true)}
       />
 
       {/* Global Modals */}
