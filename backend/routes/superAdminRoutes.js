@@ -6,6 +6,7 @@ const {
   createTenant,
   updateTenantPlanAndRenewal,
   updateTenantStatus,
+  deleteTenant,
   impersonateTenant,
   getTenantAuditLogs,
   getAllAuditLogs,
@@ -20,6 +21,7 @@ router.get('/tenants', getTenants);
 router.post('/tenants', createTenant);
 router.put('/tenants/:id/plan', updateTenantPlanAndRenewal);
 router.patch('/tenants/:id/status', updateTenantStatus);
+router.delete('/tenants/:id', deleteTenant);
 router.post('/tenants/:id/impersonate', impersonateTenant);
 router.get('/tenants/:id/logs', getTenantAuditLogs);
 router.get('/logs', getAllAuditLogs);

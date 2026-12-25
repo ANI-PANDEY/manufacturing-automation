@@ -152,6 +152,21 @@ export const supabaseSuperAdminService = {
     });
   },
 
+  async deleteTenant(tenantId, adminId) {
+    if (!supabase) throw new Error('Supabase not configured');
+    await supabase.from('profiles').delete().eq('tenant_id', tenantId).neq('role', 'super_admin');
+    await supabase.from('subscriptions').delete().eq('tenant_id', tenantId);
+    const { error } = await supabase.from('tenants').delete().eq('id', tenantId);
+    if (error) throw error;
+
+    await supabase.from('admin_audit_logs').insert({
+      admin_id: adminId || null,
+      tenant_id: null,
+      action: 'TENANT_DELETED',
+      details: { deleted_tenant_id: tenantId },
+    });
+  },
+
   async sendPasswordReset(email) {
     if (!supabase) throw new Error('Supabase not configured');
     const { error } = await supabase.auth.resetPasswordForEmail(email, {

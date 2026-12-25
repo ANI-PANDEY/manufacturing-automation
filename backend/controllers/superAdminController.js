@@ -679,3 +679,76 @@ exports.runRenewalCheck = async (req, res) => {
     return res.status(500).json({ success: false, message: err.message });
   }
 };
+
+/**
+ * DELETE /api/super-admin/tenants/:id
+ * Permanently remove a manufacturer/tenant and its associated users & subscriptions
+ */
+exports.deleteTenant = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (isDbReady()) {
+      const tenant = await Tenant.findById(id);
+      if (!tenant) {
+        return res.status(404).json({ success: false, message: 'Manufacturer not found' });
+      }
+
+      const deletedInfo = {
+        company_name: tenant.company_name,
+        owner_name: tenant.owner_name,
+        email: tenant.email,
+      };
+
+      await Promise.all([
+        User.deleteMany({ tenant_id: tenant._id, role: { $ne: 'super_admin' } }),
+        Subscription.deleteMany({ tenant_id: tenant._id }),
+        Tenant.findByIdAndDelete(tenant._id),
+      ]);
+
+      await writeAuditLog({
+        admin: req.user,
+        tenantId: tenant._id,
+        action: 'TENANT_DELETED',
+        details: deletedInfo,
+      });
+
+      return res.json({
+        success: true,
+        message: `${deletedInfo.company_name} and its users have been removed.`,
+      });
+    }
+
+    const idx = (store.tenants || []).findIndex((t) => String(t._id) === String(id));
+    if (idx === -1) {
+      return res.status(404).json({ success: false, message: 'Manufacturer not found' });
+    }
+
+    const removed = store.tenants[idx];
+    store.tenants.splice(idx, 1);
+    store.users = (store.users || []).filter(
+      (u) => !(String(u.tenant_id) === String(id) && u.role !== 'super_admin')
+    );
+    store.subscriptions = (store.subscriptions || []).filter(
+      (s) => String(s.tenant_id) !== String(id)
+    );
+
+    await writeAuditLog({
+      admin: req.user,
+      tenantId: id,
+      action: 'TENANT_DELETED',
+      details: {
+        company_name: removed.company_name,
+        owner_name: removed.owner_name,
+        email: removed.email,
+      },
+    });
+
+    return res.json({
+      success: true,
+      message: `${removed.company_name} and its users have been removed.`,
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};

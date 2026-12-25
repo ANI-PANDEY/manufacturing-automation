@@ -143,6 +143,7 @@ export const superAdminService = {
   createTenant: (data) => api.post('/super-admin/tenants', data),
   updateTenantPlan: (id, data) => api.put(`/super-admin/tenants/${id}/plan`, data),
   updateTenantStatus: (id, status) => api.patch(`/super-admin/tenants/${id}/status`, { status }),
+  deleteTenant: (id) => api.delete(`/super-admin/tenants/${id}`),
   impersonateTenant: (id) => api.post(`/super-admin/tenants/${id}/impersonate`),
   getTenantLogs: (id) => api.get(`/super-admin/tenants/${id}/logs`),
   getAllLogs: () => api.get('/super-admin/logs'),

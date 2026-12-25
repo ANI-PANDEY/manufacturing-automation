@@ -11,6 +11,7 @@ import {
   Save,
   UserPlus,
   KeyRound,
+  Trash2,
 } from 'lucide-react';
 import { superAdminService } from '../../services/api';
 import { supabaseSuperAdminService } from '../../services/supabaseSuperAdminService';
@@ -33,6 +34,7 @@ const TenantDrawerModal = ({
   const [notice, setNotice] = useState('');
   const [logs, setLogs] = useState([]);
   const [logsLoading, setLogsLoading] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   // Create Tenant Form
   const [createForm, setCreateForm] = useState({
@@ -65,6 +67,8 @@ const TenantDrawerModal = ({
   useEffect(() => {
     if (!isOpen) return;
     setError('');
+    setNotice('');
+    setConfirmDelete(false);
     if (mode === 'create') {
       setCreateForm((prev) => ({
         ...prev,
@@ -204,6 +208,30 @@ const TenantDrawerModal = ({
       }
     } catch (err) {
       setError(err.message || 'Failed to dispatch reset email');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDeleteTenant = async () => {
+    if (!tenant) return;
+    setError('');
+    setNotice('');
+    setLoading(true);
+    try {
+      if (isSupabaseConfigured) {
+        await supabaseSuperAdminService.deleteTenant(tenant._id || tenant.id, user?.id);
+      } else {
+        const res = await superAdminService.deleteTenant(tenant._id);
+        if (!res.data?.success) {
+          throw new Error(res.data?.message || 'Failed to remove manufacturer.');
+        }
+      }
+      setConfirmDelete(false);
+      onSuccess && onSuccess();
+      onClose();
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Failed to remove manufacturer.');
     } finally {
       setLoading(false);
     }
@@ -454,7 +482,47 @@ const TenantDrawerModal = ({
                   <KeyRound className="w-3.5 h-3.5" />
                   <span>Send Password Reset Link</span>
                 </button>
+
+                <button
+                  onClick={() => setConfirmDelete((prev) => !prev)}
+                  disabled={loading}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600/10 hover:bg-rose-600/20 text-rose-600 dark:text-rose-400 border border-rose-500/40 text-xs font-bold transition cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Remove User</span>
+                </button>
               </div>
+
+              {confirmDelete && (
+                <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-300 dark:border-rose-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-black text-rose-700 dark:text-rose-300">
+                      Permanently remove {tenant?.company_name}?
+                    </p>
+                    <p className="text-[11px] text-rose-600/80 dark:text-rose-400/80">
+                      This will delete this manufacturer, its users, and subscription records.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      disabled={loading}
+                      className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDeleteTenant}
+                      disabled={loading}
+                      className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
+                    >
+                      {loading ? 'Removing...' : 'Confirm Remove'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Drawer Tabs */}
               <div className="flex border-b border-slate-200 dark:border-slate-800 gap-4 text-xs font-bold">
