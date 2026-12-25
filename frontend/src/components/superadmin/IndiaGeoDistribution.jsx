@@ -107,6 +107,7 @@ const KEYWORD_TO_STATE_ID = [
   ['dhanbad', 'jh'],
   ['bokaro', 'jh'],
   ['karnataka', 'ka'],
+  ['karnatka', 'ka'],
   ['bengaluru', 'ka'],
   ['bangalore', 'ka'],
   ['mysuru', 'ka'],
@@ -115,11 +116,28 @@ const KEYWORD_TO_STATE_ID = [
   ['belagavi', 'ka'],
   ['mangalore', 'ka'],
   ['kerala', 'kl'],
+  ['kereal', 'kl'],
+  ['keral', 'kl'],
   ['kochi', 'kl'],
+  ['cochin', 'kl'],
   ['ernakulam', 'kl'],
   ['thiruvananthapuram', 'kl'],
+  ['trivandrum', 'kl'],
   ['kozhikode', 'kl'],
+  ['calicut', 'kl'],
   ['thrissur', 'kl'],
+  ['trichur', 'kl'],
+  ['kollam', 'kl'],
+  ['kannur', 'kl'],
+  ['palakkad', 'kl'],
+  ['alappuzha', 'kl'],
+  ['alleppey', 'kl'],
+  ['kottayam', 'kl'],
+  ['malappuram', 'kl'],
+  ['kasaragod', 'kl'],
+  ['idukki', 'kl'],
+  ['wayanad', 'kl'],
+  ['pathanamthitta', 'kl'],
   ['lakshadweep', 'ld'],
   ['madhya pradesh', 'mp'],
   ['indore', 'mp'],
@@ -129,6 +147,7 @@ const KEYWORD_TO_STATE_ID = [
   ['ujjain', 'mp'],
   ['pithampur', 'mp'],
   ['maharashtra', 'mh'],
+  ['maharastra', 'mh'],
   ['mumbai', 'mh'],
   ['pune', 'mh'],
   ['nagpur', 'mh'],
@@ -206,6 +225,82 @@ const KEYWORD_TO_STATE_ID = [
   ['siliguri', 'wb'],
 ];
 
+const ABBR_TO_STATE_ID = {
+  an: 'an',
+  ap: 'ap',
+  ar: 'ar',
+  as: 'as',
+  br: 'br',
+  ch: 'ch',
+  ct: 'ct',
+  cg: 'ct',
+  dn: 'dn',
+  dd: 'dd',
+  dl: 'dl',
+  ga: 'ga',
+  gj: 'gj',
+  hr: 'hr',
+  hp: 'hp',
+  jk: 'jk',
+  jh: 'jh',
+  ka: 'ka',
+  kl: 'kl',
+  ld: 'ld',
+  mp: 'mp',
+  mh: 'mh',
+  mn: 'mn',
+  ml: 'ml',
+  mz: 'mz',
+  nl: 'nl',
+  or: 'or',
+  od: 'or',
+  py: 'py',
+  pb: 'pb',
+  rj: 'rj',
+  sk: 'sk',
+  tn: 'tn',
+  tg: 'tg',
+  ts: 'tg',
+  tr: 'tr',
+  up: 'up',
+  ut: 'ut',
+  uk: 'ut',
+  wb: 'wb',
+};
+
+const resolvePinPrefixToStateId = (text) => {
+  const pinMatch = text.match(/\b([1-8]\d{5})\b/);
+  if (!pinMatch) return null;
+  const pin = pinMatch[1];
+  const p2 = Number(pin.slice(0, 2));
+  const p3 = Number(pin.slice(0, 3));
+
+  if (p2 === 11) return 'dl';
+  if (p2 === 12 || p2 === 13) return 'hr';
+  if (p2 >= 14 && p2 <= 16) return p3 === 160 ? 'ch' : 'pb';
+  if (p2 === 17) return 'hp';
+  if (p2 === 18 || p2 === 19) return 'jk';
+  if (p2 >= 20 && p2 <= 28) {
+    if (p3 === 248 || p3 === 249 || p3 === 262 || p3 === 263) return 'ut';
+    return 'up';
+  }
+  if (p2 >= 30 && p2 <= 34) return 'rj';
+  if (p2 >= 36 && p2 <= 39) return 'gj';
+  if (p2 >= 40 && p2 <= 44) return p3 === 403 ? 'ga' : 'mh';
+  if (p2 >= 45 && p2 <= 48) return 'mp';
+  if (p2 === 49) return 'ct';
+  if (p2 === 50) return 'tg';
+  if (p2 >= 51 && p2 <= 53) return 'ap';
+  if (p2 >= 56 && p2 <= 59) return 'ka';
+  if (p2 >= 60 && p2 <= 64) return p3 === 605 ? 'py' : 'tn';
+  if (p2 >= 67 && p2 <= 69) return 'kl';
+  if (p2 >= 70 && p2 <= 74) return p3 === 744 ? 'an' : p3 === 737 ? 'sk' : 'wb';
+  if (p2 >= 75 && p2 <= 77) return 'or';
+  if (p2 === 78) return 'as';
+  if (p2 >= 80 && p2 <= 85) return p2 === 82 || p2 === 83 ? 'jh' : 'br';
+  return null;
+};
+
 const STATE_NAME_BY_ID = indiaMap.locations.reduce((acc, loc) => {
   acc[loc.id] = loc.name;
   return acc;
@@ -220,6 +315,18 @@ const resolveTenantStateId = (tenant) => {
         return stateId;
       }
     }
+
+    // Match 2-letter state abbreviations like "Kochi, KL" or "Mumbai, MH"
+    const tokens = locationText.split(/[^a-z]+/).filter(Boolean);
+    for (let i = tokens.length - 1; i >= 0; i -= 1) {
+      if (ABBR_TO_STATE_ID[tokens[i]]) {
+        return ABBR_TO_STATE_ID[tokens[i]];
+      }
+    }
+
+    // Match 6-digit Indian PIN code (e.g. 682001 -> Kerala)
+    const pinState = resolvePinPrefixToStateId(locationText);
+    if (pinState) return pinState;
   }
 
   const gst = String(tenant.gst_number || '').trim();
