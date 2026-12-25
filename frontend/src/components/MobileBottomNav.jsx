@@ -10,6 +10,12 @@ import {
   ShoppingCart,
   CreditCard,
   PackagePlus,
+  LayoutGrid,
+  Warehouse,
+  Truck,
+  AlertOctagon,
+  Box,
+  Database,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -22,6 +28,7 @@ const MobileBottomNav = ({
 }) => {
   const { t } = useLanguage();
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
   const navItems = [
     {
@@ -75,6 +82,7 @@ const MobileBottomNav = ({
         type="button"
         onClick={() => {
           setQuickMenuOpen(false);
+          setMoreMenuOpen(false);
           setActiveTab(item.id);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
@@ -152,6 +160,62 @@ const MobileBottomNav = ({
         </div>
       )}
 
+      {/* All Modules ("More") Sheet on Mobile */}
+      {moreMenuOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-30 bg-slate-950/50 backdrop-blur-xs"
+          onClick={() => setMoreMenuOpen(false)}
+        >
+          <div
+            className="fixed bottom-20 left-1/2 -translate-x-1/2 w-[92%] max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-3 space-y-1.5 z-40 animate-fadeIn max-h-[65vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-2 pb-1">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                All ERP Modules
+              </p>
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen(false)}
+                className="text-slate-400 hover:text-slate-600 p-1"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {[
+              { id: 'parties', label: t('partyDirectory') || 'Party & Client Directory', icon: Users, color: 'text-indigo-500' },
+              { id: 'warehouses', label: 'Godown / Branch Stock', icon: Warehouse, color: 'text-emerald-500' },
+              { id: 'shipments', label: 'Purchase Shipments', icon: Truck, color: 'text-cyan-500' },
+              { id: 'damaged', label: 'Damaged Products', icon: AlertOctagon, color: 'text-rose-500' },
+              { id: 'box-fit', label: 'Box Fit Calculator', icon: Box, color: 'text-teal-500' },
+              { id: 'migration', label: 'Old Data Migration', icon: Database, color: 'text-emerald-500' },
+            ].map((mod) => {
+              const ModIcon = mod.icon;
+              const isActive = activeTab === mod.id;
+              return (
+                <button
+                  key={mod.id}
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    setActiveTab(mod.id);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition ${
+                    isActive
+                      ? 'bg-indigo-600 text-white shadow-md'
+                      : 'bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <ModIcon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : mod.color}`} />
+                  <span>{mod.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       <nav
         aria-label="Mobile Navigation"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-t border-slate-200/90 dark:border-slate-800/90 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.5)] px-1.5 py-1.5 transition-colors"
@@ -164,16 +228,45 @@ const MobileBottomNav = ({
           {/* Center Quick Action + Button */}
           <button
             type="button"
-            onClick={() => setQuickMenuOpen((prev) => !prev)}
+            onClick={() => {
+              setMoreMenuOpen(false);
+              setQuickMenuOpen((prev) => !prev);
+            }}
             aria-label="Quick Actions"
             className="mx-1 w-11 h-11 rounded-2xl bg-gradient-to-tr from-cyan-600 via-sky-600 to-indigo-600 text-white shadow-lg shadow-sky-500/30 flex items-center justify-center shrink-0 active:scale-95 transition"
           >
             {quickMenuOpen ? <X className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
           </button>
 
-          {renderTabButton(navItems[2])}
           {renderTabButton(navItems[3])}
           {renderTabButton(navItems[4])}
+
+          {/* More / All Modules Button */}
+          <button
+            type="button"
+            onClick={() => {
+              setQuickMenuOpen(false);
+              setMoreMenuOpen((prev) => !prev);
+            }}
+            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all relative ${
+              moreMenuOpen || ['parties', 'warehouses', 'shipments', 'damaged', 'box-fit', 'migration'].includes(activeTab)
+                ? 'text-emerald-600 dark:text-emerald-400 font-black'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
+            }`}
+          >
+            <div
+              className={`w-8 h-7 flex items-center justify-center rounded-lg transition-all ${
+                moreMenuOpen || ['parties', 'warehouses', 'shipments', 'damaged', 'box-fit', 'migration'].includes(activeTab)
+                  ? 'bg-emerald-500/15'
+                  : 'bg-transparent'
+              }`}
+            >
+              <LayoutGrid className="w-4 h-4 stroke-2" />
+            </div>
+            <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[54px]">
+              More
+            </span>
+          </button>
         </div>
       </nav>
     </>

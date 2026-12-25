@@ -25,6 +25,10 @@ import {
   Database,
   ScrollText,
   UserCheck,
+  Warehouse,
+  Truck,
+  AlertOctagon,
+  Box,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -492,11 +496,16 @@ const Navbar = ({
                   Navigation
                 </p>
                 {[
-                  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, color: 'text-sky-500' },
-                  { id: 'ledger', label: 'Party Ledger', icon: BookOpen, color: 'text-amber-500' },
-                  { id: 'parties', label: 'Parties / Directory', icon: Users, color: 'text-indigo-500' },
-                  { id: 'orders', label: 'Dispatch Orders', icon: ShoppingBag, color: 'text-blue-500' },
+                  { id: 'dashboard', label: 'Overview Dashboard', icon: LayoutDashboard, color: 'text-sky-500' },
+                  { id: 'ledger', label: 'Party Passbook Ledger', icon: BookOpen, color: 'text-amber-500' },
+                  { id: 'parties', label: 'Party & Client Directory', icon: Users, color: 'text-indigo-500' },
+                  { id: 'orders', label: 'Dispatch Invoices', icon: ShoppingBag, color: 'text-blue-500' },
                   { id: 'inventory', label: 'Inventory & Stock', icon: Boxes, color: 'text-purple-500' },
+                  { id: 'warehouses', label: 'Godown / Branch Stock', icon: Warehouse, color: 'text-emerald-500' },
+                  { id: 'shipments', label: 'Purchase Shipments', icon: Truck, color: 'text-cyan-500' },
+                  { id: 'damaged', label: 'Damaged Products', icon: AlertOctagon, color: 'text-rose-500' },
+                  { id: 'box-fit', label: 'Box Fit Calculator', icon: Box, color: 'text-teal-500' },
+                  { id: 'migration', label: 'Old Data Migration', icon: Database, color: 'text-emerald-500' },
                 ].map((item) => {
                   const ItemIcon = item.icon;
                   const isActive = activeTab === item.id;
