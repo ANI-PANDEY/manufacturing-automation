@@ -116,7 +116,7 @@ const migrateToMultiTenant = async () => {
       defaultTenant = await Tenant.findOne({ email: 'admin@stackpulse.com' });
       if (defaultTenant) {
         defaultTenant.email = 'admin@sahajo.com';
-        if (defaultTenant.company_name === 'StackPulse Enterprise') defaultTenant.company_name = 'Sahajo Enterprise';
+        if (defaultTenant.company_name === 'StackPulse Enterprise' || defaultTenant.company_name === 'Sahajo Enterprise') defaultTenant.company_name = 'Harsh Enterprise';
         if (defaultTenant.owner_name === 'StackPulse Administrator') defaultTenant.owner_name = 'Sahajo Administrator';
         await defaultTenant.save();
         console.log('[SaaS Migration]: Migrated default Tenant email to admin@sahajo.com');
@@ -124,7 +124,7 @@ const migrateToMultiTenant = async () => {
     }
     if (!defaultTenant) {
       defaultTenant = await Tenant.create({
-        company_name: 'Sahajo Enterprise',
+        company_name: 'Harsh Enterprise',
         owner_name: 'Sahajo Administrator',
         email: 'admin@sahajo.com',
         phone: '+91 98201 12345',

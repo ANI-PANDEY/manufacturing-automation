@@ -306,7 +306,7 @@ class InMemoryStore {
     this.tenants = [
       {
         _id: defaultTenantId,
-        company_name: 'Sahajo Enterprise',
+        company_name: 'Harsh Enterprise',
         owner_name: 'Sahajo Administrator',
         email: 'admin@sahajo.com',
         phone: '+91 98201 12345',
@@ -388,7 +388,7 @@ class InMemoryStore {
         admin_email: 'superadmin@sahajo.com',
         tenant_id: defaultTenantId,
         action: 'TENANT_CREATED',
-        details: { company_name: 'Sahajo Enterprise', plan: 'Enterprise' },
+        details: { company_name: 'Harsh Enterprise', plan: 'Enterprise' },
         timestamp: minusDays(45),
       },
     ];
@@ -414,7 +414,7 @@ class InMemoryStore {
         securityCodeHash: pbkdf2('1234', adminSalt),
         role: 'tenant_admin',
         tenant_id: defaultTenantId,
-        companyName: 'Sahajo Enterprise',
+        companyName: 'Harsh Enterprise',
       },
     ];
 

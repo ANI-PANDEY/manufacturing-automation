@@ -35,7 +35,7 @@ if (!store.users) {
       salt: defaultSalt,
       securityCodeHash: hashPassword('1234', defaultSalt),
       role: 'ADMIN',
-      companyName: 'Sahajo Enterprise',
+      companyName: 'Harsh Enterprise',
       createdAt: new Date(),
     },
   ];
@@ -110,7 +110,7 @@ const ensureDefaultAdmin = async () => {
       if (oldStackPulseAdmin && !admin) {
         oldStackPulseAdmin.email = 'admin@sahajo.com';
         if (oldStackPulseAdmin.name === 'StackPulse Administrator') oldStackPulseAdmin.name = 'Sahajo Administrator';
-        if (oldStackPulseAdmin.companyName === 'StackPulse Enterprise') oldStackPulseAdmin.companyName = 'Sahajo Enterprise';
+        if (oldStackPulseAdmin.companyName === 'StackPulse Enterprise' || oldStackPulseAdmin.companyName === 'Sahajo Enterprise') oldStackPulseAdmin.companyName = 'Harsh Enterprise';
         await oldStackPulseAdmin.save();
         admin = oldStackPulseAdmin;
         console.log('[Auth]: Legacy admin@stackpulse.com migrated to admin@sahajo.com.');
@@ -149,7 +149,7 @@ const ensureDefaultAdmin = async () => {
       } else if (legacyAdmin && !admin) {
         legacyAdmin.email = 'admin@sahajo.com';
         legacyAdmin.name = 'Sahajo Administrator';
-        legacyAdmin.companyName = 'Sahajo Enterprise';
+        legacyAdmin.companyName = 'Harsh Enterprise';
         await legacyAdmin.save();
         admin = legacyAdmin;
         console.log('[Auth]: Legacy admin@manufacturer.com converted to admin@sahajo.com.');
@@ -169,7 +169,7 @@ const ensureDefaultAdmin = async () => {
           salt,
           securityCodeHash,
           role: 'ADMIN',
-          companyName: 'Sahajo Enterprise',
+          companyName: 'Harsh Enterprise',
         });
         console.log('[Auth]: Default Sahajo Admin user created in DB -> admin@sahajo.com');
       } else if (!admin.securityCodeHash) {
