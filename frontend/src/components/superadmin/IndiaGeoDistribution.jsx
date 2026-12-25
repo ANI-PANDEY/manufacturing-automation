@@ -241,11 +241,11 @@ const resolveTenantStateId = (tenant) => {
 const getHeatColor = (count, maxCount) => {
   if (!count || maxCount <= 0) return null;
   const ratio = count / maxCount;
-  if (ratio >= 0.8) return '#047857'; // emerald-700
-  if (ratio >= 0.55) return '#059669'; // emerald-600
-  if (ratio >= 0.35) return '#10b981'; // emerald-500
-  if (ratio >= 0.15) return '#34d399'; // emerald-400
-  return '#6ee7b7'; // emerald-300
+  if (ratio >= 0.8) return '#2d8a61';
+  if (ratio >= 0.55) return '#4ca67d';
+  if (ratio >= 0.35) return '#74be9c';
+  if (ratio >= 0.15) return '#a3d5be';
+  return '#cfeadd';
 };
 
 const IndiaGeoDistribution = ({ tenants = [] }) => {
@@ -311,26 +311,28 @@ const IndiaGeoDistribution = ({ tenants = [] }) => {
   return (
     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-5">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-base sm:text-lg font-black tracking-tight text-slate-900 dark:text-white">
-              Distribution by Geography
-            </h2>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 mt-1 text-xs">
-            <span className="font-bold text-slate-500 dark:text-slate-400">
-              <span className="text-emerald-600 dark:text-emerald-400 font-black">{totalCount}</span>{' '}
-              {metricMode === 'users' ? 'total users' : 'total manufacturers'}
+          <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+            Distribution by Geography
+          </h2>
+          <div className="flex flex-wrap items-center gap-4 mt-1.5 text-xs">
+            <span className="inline-flex items-baseline gap-1.5 text-slate-500 dark:text-slate-400">
+              <span className="text-base font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                {totalCount}
+              </span>
+              <span>{metricMode === 'users' ? 'total users' : 'total clients'}</span>
             </span>
-            <span className="font-bold text-slate-500 dark:text-slate-400">
-              <span className="text-indigo-600 dark:text-indigo-400 font-black">{activeStatesCount}</span>{' '}
-              {activeStatesCount === 1 ? 'state' : 'states'}
+            <span className="inline-flex items-baseline gap-1.5 text-slate-500 dark:text-slate-400">
+              <span className="text-base font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+                {activeStatesCount}
+              </span>
+              <span>{activeStatesCount === 1 ? 'state' : 'states'}</span>
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200 dark:border-slate-700">
             <button
               type="button"
@@ -358,25 +360,28 @@ const IndiaGeoDistribution = ({ tenants = [] }) => {
             </button>
           </div>
 
-          <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-500/20 shrink-0">
+          <div
+            className="w-8 h-8 rounded-lg text-slate-400 dark:text-slate-500 flex items-center justify-center shrink-0"
+            title="Geographical Distribution"
+          >
             <MapPin className="w-4 h-4" />
           </div>
         </div>
       </div>
 
-      {/* Main Content: Table Left + India Map Right */}
+      {/* Main Content: Clean Table Left + Bordered India Map Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: States Breakdown Table */}
-        <div className="lg:col-span-6 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
-          <div className="max-h-[340px] overflow-y-auto">
+        <div className="lg:col-span-6">
+          <div className="max-h-[370px] overflow-y-auto pr-1">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-950/90 border-b border-slate-200 dark:border-slate-800 text-[10px] font-black uppercase tracking-wider text-slate-500">
+              <thead className="sticky top-0 z-10 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 <tr>
-                  <th className="py-3 px-4">States</th>
-                  <th className="py-3 px-4 text-right">
+                  <th className="py-3 px-3">States</th>
+                  <th className="py-3 px-3 text-center">
                     {metricMode === 'users' ? 'Users' : 'Clients'}
                   </th>
-                  <th className="py-3 px-4 text-right">Proportion %</th>
+                  <th className="py-3 px-3 text-right">Proportion %</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -399,36 +404,18 @@ const IndiaGeoDistribution = ({ tenants = [] }) => {
                         onClick={() => setSelectedStateId((prev) => (prev === row.id ? null : row.id))}
                         className={`transition cursor-pointer ${
                           isHighlighted
-                            ? 'bg-emerald-50/90 dark:bg-emerald-950/30'
+                            ? 'bg-emerald-50/80 dark:bg-emerald-950/30'
                             : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                         }`}
                       >
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: getHeatColor(row.count, maxCount) || '#10b981' }}
-                            />
-                            <span className="font-bold text-slate-800 dark:text-slate-100">
-                              {row.name}
-                            </span>
-                          </div>
+                        <td className="py-3.5 px-3 font-medium text-sm text-slate-800 dark:text-slate-100">
+                          {row.name}
                         </td>
-                        <td className="py-3 px-4 text-right font-black text-slate-900 dark:text-white tabular-nums">
+                        <td className="py-3.5 px-3 text-center font-bold text-sm text-slate-900 dark:text-white tabular-nums">
                           {row.count}
                         </td>
-                        <td className="py-3 px-4 text-right">
-                          <div className="inline-flex flex-col items-end gap-1 min-w-[72px]">
-                            <span className="font-mono text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                              {pct} %
-                            </span>
-                            <div className="w-16 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                              <div
-                                className="h-full rounded-full bg-emerald-500 transition-all duration-300"
-                                style={{ width: `${Math.min(100, Number(pct))}%` }}
-                              />
-                            </div>
-                          </div>
+                        <td className="py-3.5 px-3 text-right text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+                          {pct} %
                         </td>
                       </tr>
                     );
@@ -438,9 +425,9 @@ const IndiaGeoDistribution = ({ tenants = [] }) => {
             </table>
           </div>
 
-          {/* Selected / Hovered State Company List Footer */}
+          {/* Selected State Company List Footer */}
           {selectedStateId && statsById[selectedStateId] && (
-            <div className="bg-emerald-50/70 dark:bg-emerald-950/30 border-t border-emerald-200/80 dark:border-emerald-800/50 px-4 py-3">
+            <div className="mt-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/50 px-4 py-3">
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <p className="text-[11px] font-black text-emerald-800 dark:text-emerald-300 uppercase tracking-wide">
                   {statsById[selectedStateId].name} ({statsById[selectedStateId].tenantCount}{' '}
@@ -470,23 +457,19 @@ const IndiaGeoDistribution = ({ tenants = [] }) => {
         </div>
 
         {/* Right: Interactive India Map */}
-        <div className="lg:col-span-6 relative bg-slate-50/70 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800 rounded-xl p-4 flex flex-col items-center justify-center min-h-[340px]">
-          {/* Heat Legend (0 -> max) */}
-          <div className="w-full flex items-center justify-between gap-2 mb-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              India Coverage Map
-            </span>
-            <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 dark:text-slate-400">
-              <span>0</span>
-              <div className="flex items-center gap-0.5">
-                <span className="w-3.5 h-2.5 rounded-sm bg-slate-200 dark:bg-slate-800 inline-block" />
-                <span className="w-3.5 h-2.5 rounded-sm bg-emerald-300 inline-block" />
-                <span className="w-3.5 h-2.5 rounded-sm bg-emerald-400 inline-block" />
-                <span className="w-3.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
-                <span className="w-3.5 h-2.5 rounded-sm bg-emerald-700 inline-block" />
-              </div>
-              <span>{maxCount}</span>
+        <div className="lg:col-span-6 relative bg-white dark:bg-slate-950/50 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col items-center justify-center min-h-[370px]">
+          {/* Heat Legend (0 [====] max) */}
+          <div className="w-full flex items-center justify-end gap-2 mb-2">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">0</span>
+            <div className="inline-flex items-center rounded-full overflow-hidden border border-slate-200/80 dark:border-slate-700">
+              <span className="w-5 h-2.5 bg-slate-100 dark:bg-slate-800 inline-block" />
+              <span className="w-5 h-2.5 inline-block" style={{ backgroundColor: '#cfeadd' }} />
+              <span className="w-5 h-2.5 inline-block" style={{ backgroundColor: '#a3d5be' }} />
+              <span className="w-5 h-2.5 inline-block" style={{ backgroundColor: '#74be9c' }} />
+              <span className="w-5 h-2.5 inline-block" style={{ backgroundColor: '#4ca67d' }} />
+              <span className="w-5 h-2.5 inline-block" style={{ backgroundColor: '#2d8a61' }} />
             </div>
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">{maxCount}</span>
           </div>
 
           {/* Floating Tooltip */}
@@ -515,7 +498,7 @@ const IndiaGeoDistribution = ({ tenants = [] }) => {
           {/* SVG Map */}
           <svg
             viewBox={indiaMap.viewBox}
-            className="w-full max-w-[330px] h-auto max-h-[310px] select-none drop-shadow-sm"
+            className="w-full max-w-[360px] h-auto max-h-[340px] select-none"
             role="img"
             aria-label="India User Distribution Map"
           >
@@ -544,12 +527,12 @@ const IndiaGeoDistribution = ({ tenants = [] }) => {
                     count > 0 ? 'cursor-pointer' : 'cursor-default'
                   } ${
                     !heatFill
-                      ? 'fill-slate-200/80 dark:fill-slate-800 hover:fill-slate-300 dark:hover:fill-slate-700'
+                      ? 'fill-slate-100 dark:fill-slate-800/80 hover:fill-slate-200 dark:hover:fill-slate-700'
                       : 'hover:opacity-90'
                   } ${
                     isActive
-                      ? 'stroke-slate-900 dark:stroke-white stroke-[1.8]'
-                      : 'stroke-white dark:stroke-slate-950'
+                      ? 'stroke-slate-900 dark:stroke-white stroke-[1.6]'
+                      : 'stroke-white dark:stroke-slate-900'
                   }`}
                 />
               );
