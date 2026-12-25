@@ -706,12 +706,16 @@ exports.deleteTenant = async (req, res) => {
         Tenant.findByIdAndDelete(tenant._id),
       ]);
 
-      await writeAuditLog({
-        admin: req.user,
-        tenantId: tenant._id,
-        action: 'TENANT_DELETED',
-        details: deletedInfo,
-      });
+      try {
+        await writeAuditLog({
+          admin: req.user,
+          tenantId: tenant._id,
+          action: 'TENANT_DELETED',
+          details: deletedInfo,
+        });
+      } catch (auditErr) {
+        console.warn('Audit log warning on deleteTenant:', auditErr.message);
+      }
 
       return res.json({
         success: true,
