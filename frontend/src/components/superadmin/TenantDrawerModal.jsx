@@ -25,6 +25,7 @@ const TenantDrawerModal = ({
   tenant = null,
   plans = [],
   onSuccess,
+  onViewClient,
   onImpersonate,
 }) => {
   const { user } = useAuth();
@@ -445,11 +446,11 @@ const TenantDrawerModal = ({
               {/* Manage Mode Quick Actions Bar */}
               <div className="flex flex-wrap items-center gap-2">
                 <button
-                  onClick={() => onImpersonate && onImpersonate(tenant)}
+                  onClick={() => (onViewClient ? onViewClient(tenant) : onImpersonate && onImpersonate(tenant))}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 border border-sky-500/30 text-xs font-bold transition cursor-pointer"
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  <span>View Client Dashboard</span>
+                  <span>View Client</span>
                 </button>
 
                 <button

@@ -586,6 +586,10 @@ const SuperAdminOverview = () => {
         tenant={selectedTenant}
         plans={plans}
         onSuccess={fetchOverview}
+        onViewClient={(t) => {
+          setDrawerOpen(false);
+          setViewClientTenant(t);
+        }}
         onImpersonate={handleImpersonate}
       />
     </div>
