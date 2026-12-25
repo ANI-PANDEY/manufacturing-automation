@@ -153,6 +153,26 @@ export const superAdminService = {
   runRenewalCheck: () => api.post('/super-admin/run-renewal-check'),
 };
 
+export const operationsService = {
+  getWarehouses: () => api.get('/operations/warehouses'),
+  createWarehouse: (data) => api.post('/operations/warehouses', data),
+  deleteWarehouse: (id) => api.delete(`/operations/warehouses/${id}`),
+  getInventoryMatrix: () => api.get('/operations/inventory-matrix'),
+  saveInventoryMatrix: (updates) => api.put('/operations/inventory-matrix', { updates }),
+  getTransfers: () => api.get('/operations/transfers'),
+  createTransfer: (data) => api.post('/operations/transfers', data),
+  getShipments: () => api.get('/operations/shipments'),
+  createShipment: (data) => api.post('/operations/shipments', data),
+  updateShipmentStatus: (id, data) => api.patch(`/operations/shipments/${id}`, data),
+  deleteShipment: (id) => api.delete(`/operations/shipments/${id}`),
+  getDamagedRecords: () => api.get('/operations/damaged'),
+  createDamagedRecord: (data) => api.post('/operations/damaged', data),
+  deleteDamagedRecord: (id) => api.delete(`/operations/damaged/${id}`),
+  getCartonPresets: () => api.get('/operations/cartons'),
+  createCartonPreset: (data) => api.post('/operations/cartons', data),
+  deleteCartonPreset: (id) => api.delete(`/operations/cartons/${id}`),
+};
+
 export const orgService = {
   getMembers: () => api.get('/org/team/members'),
   addMember: (data) => api.post('/org/team/members', data),

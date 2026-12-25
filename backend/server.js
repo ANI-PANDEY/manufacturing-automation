@@ -55,6 +55,7 @@ const { protect, verifySuperAdmin } = require('./middleware/authMiddleware');
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/super-admin', protect, verifySuperAdmin, require('./routes/superAdminRoutes'));
 app.use('/api/org', protect, require('./routes/orgModulesRoutes'));
+app.use('/api/operations', protect, require('./routes/operationsRoutes'));
 app.use('/api/parties', protect, require('./routes/partyRoutes'));
 app.use('/api/payments', protect, require('./routes/paymentRoutes'));
 app.use('/api/orders', protect, require('./routes/orderRoutes'));

@@ -8,6 +8,10 @@ import PartyLedger from '../pages/PartyLedger';
 import PartiesPage from '../pages/PartiesPage';
 import OrdersPage from '../pages/OrdersPage';
 import InventoryPage from '../pages/InventoryPage';
+import WarehouseInventoryPage from '../pages/WarehouseInventoryPage';
+import PurchaseShipmentsPage from '../pages/PurchaseShipmentsPage';
+import DamagedProductsPage from '../pages/DamagedProductsPage';
+import BoxFitCalculatorPage from '../pages/BoxFitCalculatorPage';
 import TeamSettingsPage from '../pages/settings/TeamSettingsPage';
 import BillingSettingsPage from '../pages/settings/BillingSettingsPage';
 import AuditLogsSettingsPage from '../pages/settings/AuditLogsSettingsPage';
@@ -262,6 +266,20 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
                 refreshTrigger={refreshTrigger}
               />
             )}
+
+            {activeTab === 'warehouses' && (
+              <WarehouseInventoryPage refreshTrigger={refreshTrigger} />
+            )}
+
+            {activeTab === 'shipments' && (
+              <PurchaseShipmentsPage refreshTrigger={refreshTrigger} />
+            )}
+
+            {activeTab === 'damaged' && (
+              <DamagedProductsPage refreshTrigger={refreshTrigger} />
+            )}
+
+            {activeTab === 'box-fit' && <BoxFitCalculatorPage />}
 
             {activeTab === 'team' && (
               <TeamSettingsPage onOpenPinModal={() => setIsPinModalOpen(true)} />
