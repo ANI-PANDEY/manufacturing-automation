@@ -16,7 +16,6 @@ import {
   Database,
   FileSpreadsheet,
 } from 'lucide-react';
-import QuickStartGuide from '../components/QuickStartGuide';
 import { partyService, orderService, inventoryService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
 
@@ -67,9 +66,6 @@ const DashboardPage = ({
 
   return (
     <div className="space-y-6">
-      {/* Quick Onboarding Guide */}
-      <QuickStartGuide onNavigate={onNavigate} />
-
       {/* Migration & Old Data Import Hub Banner */}
       <div className="bg-gradient-to-r from-slate-900 via-indigo-950/60 to-slate-900 border border-indigo-500/30 rounded-3xl p-4 sm:p-5 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center space-x-3.5">
