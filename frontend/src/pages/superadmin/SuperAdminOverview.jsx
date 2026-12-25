@@ -17,6 +17,7 @@ import { formatCurrency } from '../../utils/exportUtils';
 import { useAuth } from '../../context/AuthContext';
 import TenantDrawerModal from '../../components/superadmin/TenantDrawerModal';
 import PaginationBar from '../../components/PaginationBar';
+import IndiaGeoDistribution from '../../components/superadmin/IndiaGeoDistribution';
 
 const SuperAdminOverview = () => {
   const navigate = useNavigate();
@@ -259,6 +260,9 @@ const SuperAdminOverview = () => {
           </p>
         </div>
       </div>
+
+      {/* Geographical Distribution (India Map + State Breakdown) */}
+      <IndiaGeoDistribution tenants={tenants} />
 
       {/* Master Manufacturers & Renewals Table */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
