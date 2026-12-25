@@ -19,7 +19,7 @@ import {
   X,
   Database,
 } from 'lucide-react';
-import { inventoryService } from '../services/api';
+import { inventoryService, operationsService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
 import { useIndustry } from '../context/IndustryContext';
 import RestockModal from '../components/RestockModal';
@@ -61,6 +61,9 @@ const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
   const [stockQuantity, setStockQuantity] = useState('');
   const [unitPrice, setUnitPrice] = useState('');
   const [minStockLevel, setMinStockLevel] = useState('10');
+  const [warehouses, setWarehouses] = useState([]);
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState('');
+  const [warehouseBreakdown, setWarehouseBreakdown] = useState({});
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -70,14 +73,39 @@ const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
   const fetchInventory = async () => {
     try {
       setLoading(true);
-      const rawRes = await inventoryService.getRawMaterials();
+      const [rawRes, prodRes, matrixRes] = await Promise.all([
+        inventoryService.getRawMaterials(),
+        inventoryService.getProducts(),
+        operationsService.getInventoryMatrix().catch(() => null),
+      ]);
+
       if (rawRes.data?.success) {
         setRawMaterials(rawRes.data.rawMaterials || []);
       }
 
-      const prodRes = await inventoryService.getProducts();
       if (prodRes.data?.success) {
         setProducts(prodRes.data.products || []);
+      }
+
+      if (matrixRes?.data?.success) {
+        const whList = matrixRes.data.warehouses || [];
+        setWarehouses(whList);
+        if (!selectedWarehouseId && whList.length > 0) {
+          const def = whList.find((w) => w.isDefault) || whList[0];
+          setSelectedWarehouseId(def?._id || '');
+        }
+        const map = {};
+        (matrixRes.data.items || []).forEach((it) => {
+          const entries = whList
+            .map((w) => ({
+              id: String(w._id),
+              name: w.name,
+              qty: Number(it.stocks?.[String(w._id)]) || 0,
+            }))
+            .filter((e) => e.qty > 0);
+          map[String(it.itemId)] = entries;
+        });
+        setWarehouseBreakdown(map);
       }
     } catch (err) {
       console.error('Error fetching inventory:', err);
@@ -99,6 +127,7 @@ const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
         stockQuantity: Number(stockQuantity || 0),
         unitPrice: Number(unitPrice),
         minStockLevel: Number(minStockLevel || 10),
+        warehouseId: selectedWarehouseId || undefined,
       });
 
       if (res.data?.success) {
@@ -423,7 +452,21 @@ const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
                             )}
                           </div>
                         </td>
-                        <td className="py-4 px-4 font-bold text-slate-900 dark:text-white">{p.productName}</td>
+                        <td className="py-4 px-4 font-bold text-slate-900 dark:text-white">
+                          <div>{p.productName}</div>
+                          {warehouseBreakdown[String(p._id)]?.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {warehouseBreakdown[String(p._id)].map((wb) => (
+                                <span
+                                  key={wb.id}
+                                  className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-[10px] font-bold"
+                                >
+                                  {wb.name}: {wb.qty}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </td>
                         <td className="py-4 px-4 text-slate-500 dark:text-slate-400 font-medium">{p.category}</td>
                         <td className="py-4 px-4">
                           <span className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-2 py-0.5 rounded font-mono text-[11px] border border-slate-200 dark:border-slate-700">
@@ -513,7 +556,21 @@ const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
                       <td className="py-4 px-4 font-mono font-extrabold text-purple-600 dark:text-purple-400">
                         {rm.batchNumber}
                       </td>
-                      <td className="py-4 px-4 font-bold text-slate-900 dark:text-white">{rm.materialName}</td>
+                      <td className="py-4 px-4 font-bold text-slate-900 dark:text-white">
+                        <div>{rm.materialName}</div>
+                        {warehouseBreakdown[String(rm._id)]?.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {warehouseBreakdown[String(rm._id)].map((wb) => (
+                              <span
+                                key={wb.id}
+                                className="inline-flex items-center px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20 text-[10px] font-bold"
+                              >
+                                {wb.name}: {wb.qty}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
                       <td className="py-4 px-4 text-slate-600 dark:text-slate-300 font-medium">{rm.vendor?.name || 'N/A'}</td>
                       <td className="py-4 px-4">
                         <span className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-2 py-0.5 rounded font-mono text-[11px] border border-slate-200 dark:border-slate-700">
@@ -713,6 +770,27 @@ const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
                     required
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Add Opening Stock to Branch / Godown
+                </label>
+                <select
+                  value={selectedWarehouseId}
+                  onChange={(e) => setSelectedWarehouseId(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-bold rounded-xl px-3 py-2"
+                >
+                  {warehouses.length === 0 ? (
+                    <option value="">Main Plant (Default)</option>
+                  ) : (
+                    warehouses.map((w) => (
+                      <option key={w._id} value={w._id}>
+                        {w.name}{w.city ? ` (${w.city})` : ''}
+                      </option>
+                    ))
+                  )}
+                </select>
               </div>
 
               <div className="flex justify-end space-x-2 pt-3">

@@ -2,8 +2,63 @@ const mongoose = require('mongoose');
 const RawMaterial = require('../models/RawMaterial');
 const Product = require('../models/Product');
 const Party = require('../models/Party');
+const Warehouse = require('../models/Warehouse');
+const WarehouseStock = require('../models/WarehouseStock');
 const store = require('../utils/inMemoryStore');
 const { round2 } = require('../utils/mathUtils');
+
+const addStockToWarehouse = async (req, itemType, itemId, qtyToAdd, warehouseId, previousTotal = 0) => {
+  const scope = req.user?.tenant_id ? { tenant_id: req.user.tenant_id } : { user: req.user?._id };
+  let warehouses = await Warehouse.find(scope).sort({ isDefault: -1, createdAt: 1 });
+  if (warehouses.length === 0) {
+    const def = await Warehouse.create({
+      ...scope,
+      user: req.user?._id,
+      name: 'Main Plant',
+      code: 'WH-01',
+      city: 'Primary Unit',
+      isDefault: true,
+    });
+    warehouses = [def];
+  }
+
+  const defaultWh = warehouses.find((w) => w.isDefault) || warehouses[0];
+  const targetWh =
+    (warehouseId && warehouses.find((w) => String(w._id) === String(warehouseId))) || defaultWh;
+
+  const existingCount = await WarehouseStock.countDocuments({ ...scope, itemType, itemId });
+  if (existingCount === 0 && Number(previousTotal) > 0) {
+    await WarehouseStock.create({
+      ...scope,
+      user: req.user?._id,
+      warehouse_id: defaultWh._id,
+      itemType,
+      itemId,
+      quantity: round2(previousTotal),
+    });
+  }
+
+  const existingTarget = await WarehouseStock.findOne({
+    ...scope,
+    warehouse_id: targetWh._id,
+    itemType,
+    itemId,
+  });
+
+  if (existingTarget) {
+    existingTarget.quantity = round2((Number(existingTarget.quantity) || 0) + Number(qtyToAdd));
+    await existingTarget.save();
+  } else {
+    await WarehouseStock.create({
+      ...scope,
+      user: req.user?._id,
+      warehouse_id: targetWh._id,
+      itemType,
+      itemId,
+      quantity: round2(qtyToAdd),
+    });
+  }
+};
 
 /**
  * @desc Inward raw material from vendor
@@ -22,6 +77,7 @@ const inwardRawMaterial = async (req, res) => {
       receivedDate,
       expiryDate,
       notes,
+      warehouseId,
     } = req.body;
 
     const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
@@ -72,6 +128,7 @@ const inwardRawMaterial = async (req, res) => {
     if (isDbConnected) {
       const rawMaterial = new RawMaterial(rawMaterialPayload);
       await rawMaterial.save();
+      await addStockToWarehouse(req, 'raw_material', rawMaterial._id, round2(quantityInStock), warehouseId, 0);
       rawMaterialData = await RawMaterial.findById(rawMaterial._id).populate('vendor', 'name phone email gstin');
     } else {
       rawMaterialData = {
@@ -162,7 +219,7 @@ const getProducts = async (req, res) => {
  */
 const createProduct = async (req, res) => {
   try {
-    const { productName, sku, category, unit, stockQuantity, unitPrice, minStockLevel } = req.body;
+    const { productName, sku, category, unit, stockQuantity, unitPrice, minStockLevel, warehouseId } = req.body;
     const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
     const userFilter = req.userFilter || {};
     const userId = mongoose.Types.ObjectId.isValid(req.userId)
@@ -178,9 +235,14 @@ const createProduct = async (req, res) => {
     if (isDbConnected) {
       let product = await Product.findOne({ sku: skuUpper, ...userFilter });
       if (product) {
-        product.stockQuantity += Number(stockQuantity || 0);
+        const prevTotal = Number(product.stockQuantity) || 0;
+        const added = Number(stockQuantity || 0);
+        product.stockQuantity += added;
         product.unitPrice = round2(unitPrice);
         await product.save();
+        if (added > 0) {
+          await addStockToWarehouse(req, 'product', product._id, added, warehouseId, prevTotal);
+        }
         return res.json({ success: true, message: 'Product stock updated', product });
       }
 
@@ -196,6 +258,9 @@ const createProduct = async (req, res) => {
       });
 
       await product.save();
+      if (Number(stockQuantity || 0) > 0) {
+        await addStockToWarehouse(req, 'product', product._id, Number(stockQuantity || 0), warehouseId, 0);
+      }
       return res.status(201).json({ success: true, message: 'Product created successfully', product });
     } else {
       let product = store.products.find(
@@ -234,7 +299,7 @@ const createProduct = async (req, res) => {
  */
 const restockProduct = async (req, res) => {
   try {
-    const { productId, quantityToAdd, unitPrice } = req.body;
+    const { productId, quantityToAdd, unitPrice, warehouseId } = req.body;
     const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
     const userFilter = req.userFilter || {};
 
@@ -252,11 +317,13 @@ const restockProduct = async (req, res) => {
     if (isDbConnected && mongoose.Types.ObjectId.isValid(productId)) {
       const product = await Product.findOne({ _id: productId, ...userFilter });
       if (product) {
+        const prevTotal = Number(product.stockQuantity) || 0;
         product.stockQuantity += round2(qtyNum);
         if (unitPrice && Number(unitPrice) > 0) {
           product.unitPrice = round2(unitPrice);
         }
         await product.save();
+        await addStockToWarehouse(req, 'product', product._id, qtyNum, warehouseId, prevTotal);
         updatedProduct = product.toObject();
       }
     }
@@ -294,7 +361,8 @@ const restockProduct = async (req, res) => {
  */
 const restockRawMaterial = async (req, res) => {
   try {
-    const { rawMaterialId, quantityToAdd, unitPrice } = req.body;
+    const rawMaterialId = req.body.rawMaterialId || req.body.materialId;
+    const { quantityToAdd, unitPrice, warehouseId } = req.body;
     const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
     const userFilter = req.userFilter || {};
 
@@ -312,11 +380,13 @@ const restockRawMaterial = async (req, res) => {
     if (isDbConnected && mongoose.Types.ObjectId.isValid(rawMaterialId)) {
       const rm = await RawMaterial.findOne({ _id: rawMaterialId, ...userFilter });
       if (rm) {
+        const prevTotal = Number(rm.quantityInStock) || 0;
         rm.quantityInStock += round2(qtyNum);
         if (unitPrice && Number(unitPrice) > 0) {
           rm.unitPrice = round2(unitPrice);
         }
         await rm.save();
+        await addStockToWarehouse(req, 'raw_material', rm._id, qtyNum, warehouseId, prevTotal);
         updatedRawMaterial = await RawMaterial.findById(rm._id).populate('vendor', 'name phone email gstin');
       }
     }

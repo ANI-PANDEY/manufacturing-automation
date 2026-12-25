@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, RefreshCw, CheckCircle2, AlertCircle, PlusCircle, PackageCheck, Layers } from 'lucide-react';
-import { inventoryService } from '../services/api';
+import { inventoryService, operationsService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
 import { useIndustry } from '../context/IndustryContext';
 
@@ -20,6 +20,8 @@ const RestockModal = ({
   const [unitPrice, setUnitPrice] = useState('');
   const [batchRef, setBatchRef] = useState('');
   const [notes, setNotes] = useState('');
+  const [warehouses, setWarehouses] = useState([]);
+  const [warehouseId, setWarehouseId] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -40,6 +42,14 @@ const RestockModal = ({
       setQuantityToAdd('');
       setBatchRef('');
       setNotes('');
+      operationsService.getWarehouses().then((res) => {
+        if (res.data?.success) {
+          const list = res.data.warehouses || [];
+          setWarehouses(list);
+          const def = list.find((w) => w.isDefault) || list[0];
+          setWarehouseId(def?._id || '');
+        }
+      }).catch(() => {});
     }
   }, [isOpen, targetItem, itemType]);
 
@@ -85,13 +95,16 @@ const RestockModal = ({
           productId: targetId,
           quantityToAdd: Number(quantityToAdd),
           unitPrice: unitPrice ? Number(unitPrice) : undefined,
+          warehouseId: warehouseId || undefined,
           notes,
         });
       } else {
         res = await inventoryService.restockRawMaterial({
+          rawMaterialId: targetId,
           materialId: targetId,
           quantityToAdd: Number(quantityToAdd),
           unitPrice: unitPrice ? Number(unitPrice) : undefined,
+          warehouseId: warehouseId || undefined,
           notes,
         });
       }
@@ -264,6 +277,28 @@ const RestockModal = ({
               </div>
             </div>
           )}
+
+          {/* Branch / Godown Selector */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Add to Branch / Godown <span className="text-rose-500">*</span>
+            </label>
+            <select
+              value={warehouseId}
+              onChange={(e) => setWarehouseId(e.target.value)}
+              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-bold rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-teal-500"
+            >
+              {warehouses.length === 0 ? (
+                <option value="">Main Plant (Default)</option>
+              ) : (
+                warehouses.map((w) => (
+                  <option key={w._id} value={w._id}>
+                    {w.name}{w.city ? ` (${w.city})` : ''}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
 
           {/* Quantity to Add & Unit Rate */}
           <div className="grid grid-cols-2 gap-3">
