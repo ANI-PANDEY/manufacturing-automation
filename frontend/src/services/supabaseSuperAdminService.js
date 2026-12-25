@@ -139,6 +139,29 @@ export const supabaseSuperAdminService = {
     });
   },
 
+  async updateTenantDetails(tenantId, payload, adminId) {
+    if (!supabase) throw new Error('Supabase not configured');
+    const { error } = await supabase
+      .from('tenants')
+      .update({
+        company_name: payload.company_name,
+        owner_name: payload.owner_name,
+        email: payload.email,
+        phone: payload.phone,
+        gst_number: payload.gst_number || '',
+        city_state: payload.city_state || '',
+      })
+      .eq('id', tenantId);
+    if (error) throw error;
+
+    await supabase.from('admin_audit_logs').insert({
+      admin_id: adminId || null,
+      tenant_id: tenantId,
+      action: 'TENANT_UPDATED',
+      details: payload,
+    });
+  },
+
   async updateTenantStatus(tenantId, status, adminId) {
     if (!supabase) throw new Error('Supabase not configured');
     const { error } = await supabase.from('tenants').update({ status }).eq('id', tenantId);

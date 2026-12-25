@@ -12,6 +12,7 @@ import {
   UserPlus,
   KeyRound,
   Trash2,
+  Edit3,
 } from 'lucide-react';
 import { superAdminService } from '../../services/api';
 import { supabaseSuperAdminService } from '../../services/supabaseSuperAdminService';
@@ -65,6 +66,17 @@ const TenantDrawerModal = ({
     notes: '',
   });
 
+  // Edit Client Details Form
+  const [editForm, setEditForm] = useState({
+    company_name: '',
+    owner_name: '',
+    email: '',
+    phone: '',
+    gst_number: '',
+    city_state: '',
+    address: '',
+  });
+
   useEffect(() => {
     if (!isOpen) return;
     setError('');
@@ -77,6 +89,15 @@ const TenantDrawerModal = ({
       }));
     } else if (tenant) {
       setActiveTab('renewal');
+      setEditForm({
+        company_name: tenant.company_name || '',
+        owner_name: tenant.owner_name || '',
+        email: tenant.email || '',
+        phone: tenant.phone || '',
+        gst_number: tenant.gst_number || '',
+        city_state: tenant.city_state || '',
+        address: tenant.address || '',
+      });
       setRenewalForm({
         plan_id: tenant.plan?._id || plans[0]?._id || '',
         amount_paid: tenant.plan?.price || '',
@@ -209,6 +230,33 @@ const TenantDrawerModal = ({
       }
     } catch (err) {
       setError(err.message || 'Failed to dispatch reset email');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEditDetailsSubmit = async (e) => {
+    e.preventDefault();
+    if (!tenant) return;
+    setError('');
+    setNotice('');
+    setLoading(true);
+    try {
+      if (isSupabaseConfigured) {
+        await supabaseSuperAdminService.updateTenantDetails(tenant._id || tenant.id, editForm, user?.id);
+        setNotice('Client details updated successfully!');
+        onSuccess && onSuccess();
+      } else {
+        const res = await superAdminService.updateTenant(tenant._id, editForm);
+        if (res.data?.success) {
+          setNotice('Client details updated successfully!');
+          onSuccess && onSuccess();
+        } else {
+          setError(res.data?.message || 'Failed to update client details.');
+        }
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Failed to update client details.');
     } finally {
       setLoading(false);
     }
@@ -526,7 +574,7 @@ const TenantDrawerModal = ({
               )}
 
               {/* Drawer Tabs */}
-              <div className="flex border-b border-slate-200 dark:border-slate-800 gap-4 text-xs font-bold">
+              <div className="flex flex-wrap border-b border-slate-200 dark:border-slate-800 gap-4 text-xs font-bold">
                 <button
                   onClick={() => setActiveTab('renewal')}
                   className={`pb-2.5 border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
@@ -537,6 +585,17 @@ const TenantDrawerModal = ({
                 >
                   <CreditCard className="w-3.5 h-3.5" />
                   <span>Update Plan / Record Renewal</span>
+                </button>
+                <button
+                  onClick={() => setActiveTab('details')}
+                  className={`pb-2.5 border-b-2 transition cursor-pointer flex items-center gap-1.5 ${
+                    activeTab === 'details'
+                      ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400'
+                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit Client Details</span>
                 </button>
                 <button
                   onClick={() => setActiveTab('history')}
@@ -551,7 +610,85 @@ const TenantDrawerModal = ({
                 </button>
               </div>
 
-              {activeTab === 'renewal' ? (
+              {activeTab === 'details' ? (
+                <form onSubmit={handleEditDetailsSubmit} className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 mb-1">Company Name *</label>
+                      <input
+                        required
+                        value={editForm.company_name}
+                        onChange={(e) => setEditForm({ ...editForm, company_name: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 mb-1">Owner Name *</label>
+                      <input
+                        required
+                        value={editForm.owner_name}
+                        onChange={(e) => setEditForm({ ...editForm, owner_name: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 mb-1">Email / Login ID *</label>
+                      <input
+                        type="email"
+                        required
+                        value={editForm.email}
+                        onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 mb-1">Phone *</label>
+                      <input
+                        required
+                        value={editForm.phone}
+                        onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 mb-1">City &amp; State</label>
+                      <input
+                        value={editForm.city_state}
+                        onChange={(e) => setEditForm({ ...editForm, city_state: e.target.value })}
+                        placeholder="e.g. Kochi, Kerala"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 mb-1">GST Number</label>
+                      <input
+                        value={editForm.gst_number}
+                        onChange={(e) => setEditForm({ ...editForm, gst_number: e.target.value })}
+                        placeholder="e.g. 32AAACA1234A1Z5"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs uppercase"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 mb-1">Full Factory / Office Address</label>
+                    <textarea
+                      rows={2}
+                      value={editForm.address}
+                      onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+                      placeholder="Plot No, Industrial Area, City, State, PIN Code"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs resize-none"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-black text-xs shadow-lg transition cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>{loading ? 'Saving...' : 'Save Updated Client Details'}</span>
+                  </button>
+                </form>
+              ) : activeTab === 'renewal' ? (
                 <form onSubmit={handleRenewalSubmit} className="space-y-4">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div>

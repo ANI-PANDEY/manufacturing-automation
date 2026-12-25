@@ -19,7 +19,7 @@ const adminAuditLogSchema = new mongoose.Schema(
     },
     action: {
       type: String,
-      enum: ['TENANT_CREATED', 'PLAN_CHANGED', 'RENEWAL_EXTENDED', 'STATUS_CHANGED', 'IMPERSONATED', 'TENANT_DELETED'],
+      enum: ['TENANT_CREATED', 'TENANT_UPDATED', 'PLAN_CHANGED', 'RENEWAL_EXTENDED', 'STATUS_CHANGED', 'IMPERSONATED', 'TENANT_DELETED'],
       required: true,
     },
     details: {

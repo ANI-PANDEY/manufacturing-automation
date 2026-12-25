@@ -756,3 +756,114 @@ exports.deleteTenant = async (req, res) => {
     return res.status(500).json({ success: false, message: err.message });
   }
 };
+
+/**
+ * PUT /api/super-admin/tenants/:id
+ * Update manufacturer profile details (company name, owner name, email, phone, GST, city/state, address)
+ */
+exports.updateTenantDetails = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      company_name,
+      owner_name,
+      email,
+      phone,
+      gst_number,
+      city_state,
+      address,
+    } = req.body;
+
+    if (!company_name || !owner_name) {
+      return res.status(400).json({
+        success: false,
+        message: 'Company name and owner name are required.',
+      });
+    }
+
+    const cleanCompany = String(company_name).trim();
+    const cleanOwner = String(owner_name).trim();
+    const cleanEmail = email ? String(email).toLowerCase().trim() : undefined;
+    const cleanPhone = phone !== undefined ? String(phone).trim() : undefined;
+    const cleanGst = gst_number !== undefined ? String(gst_number).trim().toUpperCase() : undefined;
+    const cleanCityState = city_state !== undefined ? String(city_state).trim() : undefined;
+    const cleanAddress = address !== undefined ? String(address).trim() : undefined;
+
+    if (isDbReady()) {
+      const tenant = await Tenant.findById(id);
+      if (!tenant) {
+        return res.status(404).json({ success: false, message: 'Manufacturer not found' });
+      }
+
+      if (cleanEmail && cleanEmail !== tenant.email) {
+        const conflict = await User.findOne({ email: cleanEmail, tenant_id: { $ne: tenant._id } });
+        if (conflict) {
+          return res.status(400).json({
+            success: false,
+            message: `Another user with email ${cleanEmail} already exists.`,
+          });
+        }
+      }
+
+      const oldEmail = tenant.email;
+      tenant.company_name = cleanCompany;
+      tenant.owner_name = cleanOwner;
+      if (cleanEmail) tenant.email = cleanEmail;
+      if (cleanPhone !== undefined) tenant.phone = cleanPhone;
+      if (cleanGst !== undefined) tenant.gst_number = cleanGst;
+      if (cleanCityState !== undefined) tenant.city_state = cleanCityState;
+      if (cleanAddress !== undefined) tenant.address = cleanAddress;
+      await tenant.save();
+
+      // Sync primary tenant_admin user name/company/email
+      await User.updateMany(
+        { tenant_id: tenant._id, role: 'tenant_admin' },
+        {
+          $set: {
+            companyName: cleanCompany,
+            name: cleanOwner,
+            ...(cleanEmail && oldEmail !== cleanEmail ? { email: cleanEmail } : {}),
+          },
+        }
+      );
+
+      try {
+        await writeAuditLog({
+          admin: req.user,
+          tenantId: tenant._id,
+          action: 'TENANT_UPDATED',
+          details: {
+            company_name: cleanCompany,
+            owner_name: cleanOwner,
+            city_state: tenant.city_state,
+            address: tenant.address,
+          },
+        });
+      } catch (auditErr) {
+        console.warn('Audit log warning on updateTenantDetails:', auditErr.message);
+      }
+
+      return res.json({ success: true, message: 'Client details updated successfully.', tenant });
+    }
+
+    const idx = (store.tenants || []).findIndex((t) => String(t._id) === String(id));
+    if (idx === -1) {
+      return res.status(404).json({ success: false, message: 'Manufacturer not found' });
+    }
+
+    store.tenants[idx] = {
+      ...store.tenants[idx],
+      company_name: cleanCompany,
+      owner_name: cleanOwner,
+      ...(cleanEmail ? { email: cleanEmail } : {}),
+      ...(cleanPhone !== undefined ? { phone: cleanPhone } : {}),
+      ...(cleanGst !== undefined ? { gst_number: cleanGst } : {}),
+      ...(cleanCityState !== undefined ? { city_state: cleanCityState } : {}),
+      ...(cleanAddress !== undefined ? { address: cleanAddress } : {}),
+    };
+
+    return res.json({ success: true, message: 'Client details updated successfully.', tenant: store.tenants[idx] });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
