@@ -136,6 +136,16 @@ const orderSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    revision_number: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
+    updated_by_user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
     dispatchBranch: {
       type: String,
       trim: true,
@@ -155,5 +165,7 @@ orderSchema.index({ user: 1, orderNumber: 1 });
 orderSchema.index({ user: 1, party: 1 });
 orderSchema.index({ user: 1, paymentStatus: 1 });
 orderSchema.index({ user: 1, orderDate: -1 });
+orderSchema.index({ tenant_id: 1, 'items.product': 1, createdAt: -1 });
+orderSchema.index({ tenant_id: 1, party: 1, 'items.product': 1, createdAt: -1 });
 
 module.exports = mongoose.model('Order', orderSchema);

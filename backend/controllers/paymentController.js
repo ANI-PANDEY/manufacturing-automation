@@ -971,6 +971,62 @@ const deletePayment = async (req, res) => {
   }
 };
 
+const getPendingPaymentApprovals = async (req, res) => {
+  try {
+    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
+    const userFilter = req.userFilter || {};
+    if (!isDbConnected) {
+      return res.json({ success: true, payments: [] });
+    }
+    const payments = await PaymentTransaction.find({
+      ...userFilter,
+      approvalStatus: 'PENDING_APPROVAL',
+    })
+      .populate('party', 'name phone')
+      .sort({ createdAt: -1 })
+      .lean();
+    return res.json({ success: true, payments });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+const approvePaymentById = async (req, res) => {
+  const { id } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({ success: false, message: 'Invalid payment ID.' });
+  }
+  const approvalDoc = await ApprovalRequest.findOne({
+    entity_type: 'PAYMENT',
+    entity_id: String(id),
+    tenant_id: req.tenantId,
+  }).lean();
+  if (approvalDoc) {
+    req.params.id = String(approvalDoc._id);
+    const { approveRequest } = require('./approvalController');
+    return approveRequest(req, res);
+  }
+  return res.status(404).json({ success: false, message: 'Pending approval request not found for this payment.' });
+};
+
+const rejectPaymentById = async (req, res) => {
+  const { id } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({ success: false, message: 'Invalid payment ID.' });
+  }
+  const approvalDoc = await ApprovalRequest.findOne({
+    entity_type: 'PAYMENT',
+    entity_id: String(id),
+    tenant_id: req.tenantId,
+  }).lean();
+  if (approvalDoc) {
+    req.params.id = String(approvalDoc._id);
+    const { rejectRequest } = require('./approvalController');
+    return rejectRequest(req, res);
+  }
+  return res.status(404).json({ success: false, message: 'Pending approval request not found for this payment.' });
+};
+
 module.exports = {
   receivePayment,
   getPartyPayments,
@@ -978,4 +1034,7 @@ module.exports = {
   getPaymentById,
   updatePayment,
   deletePayment,
+  getPendingPaymentApprovals,
+  approvePaymentById,
+  rejectPaymentById,
 };

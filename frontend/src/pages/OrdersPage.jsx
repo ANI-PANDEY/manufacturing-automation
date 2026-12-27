@@ -6,10 +6,18 @@ import ViewInvoiceModal from '../components/ViewInvoiceModal';
 import CreateOrderModal from '../components/CreateOrderModal';
 import DataMigrationModal from '../components/DataMigrationModal';
 import { usePermissions } from '../hooks/usePermissions';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ToastProvider';
 
 const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
-  const { hasPermission, activeName } = usePermissions();
+  const { hasPermission, activeName, activeStaff } = usePermissions();
+  const { user } = useAuth();
+  const activeRole = String(activeStaff?.role || user?.memberRole || user?.role || '').toUpperCase();
+  const isOwnerOrAdmin = activeStaff
+    ? ['OWNER', 'ADMIN'].includes(activeRole)
+    : user?.role === 'super_admin' ||
+      (user?.role === 'tenant_admin' && (!user?.memberRole || ['OWNER', 'ADMIN'].includes(activeRole))) ||
+      ['OWNER', 'ADMIN'].includes(activeRole);
   const { showToast } = useToast();
   const [orders, setOrders] = useState([]);
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('');
@@ -294,14 +302,16 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
                           <span>View Bill</span>
                         </button>
 
-                        <button
-                          onClick={() => setOrderToEdit(ord)}
-                          className="inline-flex items-center space-x-1 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/50 text-xs font-bold px-2.5 py-1.5 rounded-xl transition transform active:scale-95 cursor-pointer"
-                          title="Edit Dispatch Invoice"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 text-amber-500" />
-                          <span>Edit</span>
-                        </button>
+                        {(isOwnerOrAdmin || ord.approvalStatus === 'PENDING_APPROVAL' || ord.approvalStatus === 'REJECTED' || ord.approvalStatus === 'DRAFT') && (
+                          <button
+                            onClick={() => setOrderToEdit(ord)}
+                            className="inline-flex items-center space-x-1 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/50 text-xs font-bold px-2.5 py-1.5 rounded-xl transition transform active:scale-95 cursor-pointer"
+                            title="Edit Dispatch Invoice"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 text-amber-500" />
+                            <span>Edit</span>
+                          </button>
+                        )}
 
                         <button
                           onClick={() => setOrderToDelete(ord)}

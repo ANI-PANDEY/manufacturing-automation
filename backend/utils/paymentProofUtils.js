@@ -79,7 +79,7 @@ const validatePaymentProofAndDuplicateRef = async ({
       return {
         ok: false,
         status: 409,
-        message: `Duplicate Reference / UTR "${cleanRef}" is already used in ${existing.approvalStatus === 'PENDING_APPROVAL' ? 'a pending' : 'an approved'} payment (${existing.receiptNumber}).`,
+        message: `This UTR/Cheque number has already been submitted (${existing.receiptNumber}).`,
       };
     }
   }

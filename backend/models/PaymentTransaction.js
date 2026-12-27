@@ -130,5 +130,15 @@ const paymentTransactionSchema = new mongoose.Schema(
 paymentTransactionSchema.index({ user: 1, receiptNumber: 1 });
 paymentTransactionSchema.index({ user: 1, party: 1 });
 paymentTransactionSchema.index({ user: 1, paymentDate: -1 });
+paymentTransactionSchema.index(
+  { tenant_id: 1, referenceNo: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      referenceNo: { $type: 'string', $gt: '' },
+      approvalStatus: { $in: ['PENDING_APPROVAL', 'APPROVED', 'COMPLETED'] },
+    },
+  }
+);
 
 module.exports = mongoose.model('PaymentTransaction', paymentTransactionSchema);

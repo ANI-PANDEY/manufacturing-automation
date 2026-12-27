@@ -5,6 +5,7 @@ const Party = require('../models/Party');
 const Transaction = require('../models/Transaction');
 const ApprovalRequest = require('../models/ApprovalRequest');
 const Notification = require('../models/Notification');
+const AuditLog = require('../models/AuditLog');
 const { isOwnerOrAdmin, getEffectiveRole, getEffectiveActorName, loadTenantThresholds } = require('../middleware/approvalMiddleware');
 const store = require('../utils/inMemoryStore');
 const { round2 } = require('../utils/mathUtils');
@@ -674,40 +675,154 @@ const bulkImportOrders = async (req, res) => {
 };
 
 /**
- * @desc Edit/update an existing dispatch order (reconciles stock & party ledger delta safely)
- * @route PUT /api/orders/:id
+ * @desc Get last 3 booked prices for a product (customer-specific first, then general fallback)
+ * @route GET /api/orders/last-prices?productId=<id>&customerId=<id>
  */
-const updateOrder = async (req, res) => {
+const getLastBookedPrices = async (req, res) => {
   try {
-    const { id } = req.params;
-    const { orderDate, items, taxRate, dispatchBranch, dispatchNotes } = req.body;
+    const { productId, customerId } = req.query;
     const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
     const userFilter = req.userFilter || {};
 
-    if (!isDbConnected || !mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ success: false, message: 'Valid order ID and database connection required.' });
+    if (!productId || !isDbConnected || !mongoose.Types.ObjectId.isValid(productId)) {
+      return res.json({ success: true, prices: [], customerLastPrices: [], generalLastPrices: [] });
     }
 
-    const order = await Order.findOne({ _id: id, ...userFilter });
+    const productObjId = new mongoose.Types.ObjectId(productId);
+    const baseFilter = {
+      ...userFilter,
+      approvalStatus: { $nin: ['REJECTED', 'CANCELLED'] },
+      'items.product': productObjId,
+    };
+
+    const extractPrices = (ordersList, scope) => {
+      const results = [];
+      for (const ord of ordersList) {
+        const matchedItem = (ord.items || []).find(
+          (it) => String(it.product) === String(productObjId)
+        );
+        if (matchedItem) {
+          results.push({
+            unit_price: Number(matchedItem.unitPrice) || 0,
+            order_date: ord.orderDate || ord.createdAt,
+            order_number: ord.orderNumber,
+            quantity: Number(matchedItem.quantity) || 0,
+            scope,
+            order_id: String(ord._id),
+          });
+        }
+        if (results.length >= 3) break;
+      }
+      return results;
+    };
+
+    let customerLastPrices = [];
+    if (customerId && mongoose.Types.ObjectId.isValid(customerId)) {
+      const custOrders = await Order.find({
+        ...baseFilter,
+        party: new mongoose.Types.ObjectId(customerId),
+      })
+        .sort({ createdAt: -1, orderDate: -1 })
+        .limit(5)
+        .select('orderNumber orderDate createdAt items')
+        .lean();
+      customerLastPrices = extractPrices(custOrders, 'CUSTOMER');
+    }
+
+    let generalLastPrices = [];
+    if (customerLastPrices.length < 3) {
+      const seenOrderIds = new Set(customerLastPrices.map((p) => p.order_id));
+      const genOrders = await Order.find(baseFilter)
+        .sort({ createdAt: -1, orderDate: -1 })
+        .limit(8)
+        .select('orderNumber orderDate createdAt items')
+        .lean();
+      generalLastPrices = extractPrices(
+        genOrders.filter((o) => !seenOrderIds.has(String(o._id))),
+        'GENERAL'
+      ).slice(0, 3 - customerLastPrices.length);
+    }
+
+    const prices = customerLastPrices.length > 0 ? customerLastPrices : generalLastPrices;
+    return res.json({
+      success: true,
+      prices,
+      customerLastPrices,
+      generalLastPrices,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+/**
+ * @desc Edit/update an existing dispatch order inside a DB transaction with RBAC & stock reconciliation
+ * @route PUT/PATCH /api/orders/:id
+ */
+const updateOrder = async (req, res) => {
+  const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
+  const userFilter = req.userFilter || {};
+  const { id } = req.params;
+
+  if (!isDbConnected || !mongoose.Types.ObjectId.isValid(id)) {
+    return res.status(400).json({ success: false, message: 'Valid order ID and database connection required.' });
+  }
+
+  let session = null;
+  try {
+    session = await mongoose.startSession();
+    session.startTransaction();
+  } catch (_) {
+    session = null;
+  }
+
+  try {
+    const { orderDate, items, taxRate, dispatchBranch, dispatchNotes } = req.body;
+    const order = await Order.findOne({ _id: id, ...userFilter }).session(session || null);
     if (!order) {
+      if (session) {
+        await session.abortTransaction();
+        session.endSession();
+      }
       return res.status(404).json({ success: false, message: 'Dispatch order not found.' });
     }
 
-    const isDispatched = order.approvalStatus !== 'PENDING_APPROVAL' && order.approvalStatus !== 'REJECTED';
+    const ownerOrAdmin = isOwnerOrAdmin(req.user, req);
+    const isFinalized = order.approvalStatus === 'DISPATCHED' || order.approvalStatus === 'APPROVED';
 
-    // If items were provided, validate and adjust stock if already dispatched
+    // Staff cannot edit already APPROVED or DISPATCHED orders
+    if (isFinalized && !ownerOrAdmin) {
+      if (session) {
+        await session.abortTransaction();
+        session.endSession();
+      }
+      return res.status(403).json({
+        success: false,
+        message: 'Only Owners or Admins can edit an already approved or dispatched order.',
+      });
+    }
+
+    const previousSnapshot = {
+      items: order.items,
+      totalAmount: order.totalAmount,
+      dispatchBranch: order.dispatchBranch,
+      revision_number: order.revision_number || 1,
+      approvalStatus: order.approvalStatus,
+    };
+
+    const isDispatched = order.approvalStatus !== 'PENDING_APPROVAL' && order.approvalStatus !== 'REJECTED' && order.approvalStatus !== 'DRAFT';
+
     let nextItems = order.items;
     let subtotalAmount = order.subtotalAmount;
 
     if (Array.isArray(items) && items.length > 0) {
-      // Restore old stock temporarily in memory/DB if already dispatched
       if (isDispatched) {
         for (const oldItem of order.items || []) {
           if (!oldItem.product) continue;
-          const oldProd = await Product.findOne({ _id: oldItem.product, ...userFilter });
+          const oldProd = await Product.findOne({ _id: oldItem.product, ...userFilter }).session(session || null);
           if (oldProd) {
             oldProd.stockQuantity = Math.round((oldProd.stockQuantity + oldItem.quantity + Number.EPSILON) * 10000) / 10000;
-            await oldProd.save();
+            await oldProd.save({ session: session || null });
           }
         }
       }
@@ -715,23 +830,23 @@ const updateOrder = async (req, res) => {
       subtotalAmount = 0;
       const rebuilt = [];
       for (const item of items) {
-        const product = await Product.findOne({ _id: item.productId || item.product, ...userFilter });
+        const product = await Product.findOne({ _id: item.productId || item.product, ...userFilter }).session(session || null);
         if (!product) {
-          return res.status(404).json({ success: false, message: `Product not found: ${item.productId || item.product}` });
+          throw Object.assign(new Error(`Product not found: ${item.productId || item.product}`), { statusCode: 404 });
         }
         const reqQty = Math.round((Number(item.quantity) + Number.EPSILON) * 10000) / 10000;
         if (reqQty <= 0) {
-          return res.status(400).json({ success: false, message: `Quantity must be > 0 for ${product.productName}` });
+          throw Object.assign(new Error(`Quantity must be > 0 for ${product.productName}`), { statusCode: 400 });
         }
         if (isDispatched && product.stockQuantity < reqQty) {
-          return res.status(400).json({
-            success: false,
-            message: `Insufficient stock for '${product.productName}'. Available: ${product.stockQuantity}, Requested: ${reqQty}`,
-          });
+          throw Object.assign(
+            new Error(`Insufficient stock for '${product.productName}'. Available: ${product.stockQuantity}, Requested: ${reqQty}`),
+            { statusCode: 400 }
+          );
         }
         if (isDispatched) {
           product.stockQuantity = Math.round((product.stockQuantity - reqQty + Number.EPSILON) * 10000) / 10000;
-          await product.save();
+          await product.save({ session: session || null });
         }
         const itemRate = round2(Number(item.unitPrice !== undefined ? item.unitPrice : product.unitPrice) || 0);
         const itemSubtotal = round2(reqQty * itemRate);
@@ -769,13 +884,24 @@ const updateOrder = async (req, res) => {
     if (dispatchBranch !== undefined) order.dispatchBranch = String(dispatchBranch).trim() || 'Main Plant';
     if (dispatchNotes !== undefined) order.dispatchNotes = dispatchNotes;
 
-    await order.save();
+    order.revision_number = (Number(order.revision_number) || 1) + 1;
+    order.updated_by_user_id = mongoose.Types.ObjectId.isValid(req.userId) ? req.userId : null;
+
+    // Allow staff to resubmit a REJECTED order back to PENDING_APPROVAL
+    let resubmittedForApproval = false;
+    if (order.approvalStatus === 'REJECTED' && !ownerOrAdmin) {
+      order.approvalStatus = 'PENDING_APPROVAL';
+      order.rejectionReason = '';
+      resubmittedForApproval = true;
+    }
+
+    await order.save({ session: session || null });
 
     if (isDispatched && totalDelta !== 0) {
-      const party = await Party.findOne({ _id: order.party, ...userFilter });
+      const party = await Party.findOne({ _id: order.party, ...userFilter }).session(session || null);
       if (party) {
         party.currentBalance = round2((party.currentBalance || 0) + totalDelta);
-        await party.save();
+        await party.save({ session: session || null });
       }
       await Transaction.findOneAndUpdate(
         { referenceId: order.orderNumber, type: 'INVOICE', ...userFilter },
@@ -785,7 +911,27 @@ const updateOrder = async (req, res) => {
             date: order.orderDate,
             ...(dispatchNotes !== undefined ? { notes: dispatchNotes } : {}),
           },
-        }
+        },
+        { session: session || null }
+      );
+    } else if (resubmittedForApproval && req.tenantId && mongoose.Types.ObjectId.isValid(req.tenantId)) {
+      await ApprovalRequest.create(
+        [
+          {
+            tenant_id: req.tenantId,
+            entity_type: 'DISPATCH_ORDER',
+            entity_id: String(order._id),
+            action_type: 'APPROVAL',
+            requested_by_user_id: mongoose.Types.ObjectId.isValid(req.userId) ? req.userId : null,
+            requested_by_name: getEffectiveActorName(req.user, req),
+            requested_by_role: getEffectiveRole(req.user, req),
+            amount_or_value: nextTotalAmount,
+            summary: `#${order.orderNumber} (Rev ${order.revision_number}) · ₹${nextTotalAmount.toLocaleString('en-IN')}`,
+            payload: { orderNumber: order.orderNumber, totalAmount: nextTotalAmount, items: nextItems },
+            status: 'PENDING',
+          },
+        ],
+        { session: session || undefined }
       );
     } else if (!isDispatched && order.approvalStatus === 'PENDING_APPROVAL') {
       await ApprovalRequest.findOneAndUpdate(
@@ -793,26 +939,64 @@ const updateOrder = async (req, res) => {
         {
           $set: {
             amount_or_value: nextTotalAmount,
-            summary: `#${order.orderNumber} · Edited · ₹${nextTotalAmount.toLocaleString('en-IN')}`,
+            summary: `#${order.orderNumber} (Rev ${order.revision_number}) · ₹${nextTotalAmount.toLocaleString('en-IN')}`,
           },
-        }
+        },
+        { session: session || null }
       );
+    }
+
+    if (req.tenantId && mongoose.Types.ObjectId.isValid(req.tenantId)) {
+      await AuditLog.create(
+        [
+          {
+            tenant_id: req.tenantId,
+            actor_name: getEffectiveActorName(req.user, req),
+            actor_role: getEffectiveRole(req.user, req),
+            action_type: 'UPDATE',
+            entity_type: 'invoice',
+            entity_id: String(order._id),
+            summary: `Edited Dispatch #${order.orderNumber} (Rev ${order.revision_number})`,
+            old_data: previousSnapshot,
+            new_data: {
+              items: nextItems,
+              totalAmount: nextTotalAmount,
+              dispatchBranch: order.dispatchBranch,
+              revision_number: order.revision_number,
+              approvalStatus: order.approvalStatus,
+            },
+          },
+        ],
+        { session: session || undefined }
+      );
+    }
+
+    if (session) {
+      await session.commitTransaction();
+      session.endSession();
     }
 
     const populated = await Order.findById(order._id).populate('party', 'name phone email gstin address').lean();
     return res.json({
       success: true,
-      message: `Dispatch #${order.orderNumber} updated successfully.`,
+      message: resubmittedForApproval
+        ? `Dispatch #${order.orderNumber} (Rev ${order.revision_number}) resubmitted for Owner approval.`
+        : `Dispatch #${order.orderNumber} (Rev ${order.revision_number}) updated successfully.`,
       order: populated,
     });
   } catch (error) {
-    return res.status(500).json({ success: false, message: error.message });
+    if (session) {
+      await session.abortTransaction();
+      session.endSession();
+    }
+    return res.status(error.statusCode || 500).json({ success: false, message: error.message });
   }
 };
 
 module.exports = {
   createOrder,
   updateOrder,
+  getLastBookedPrices,
   bulkImportOrders,
   getOrders,
   getOrderById,

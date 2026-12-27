@@ -32,6 +32,26 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onS
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [lastPricesByRow, setLastPricesByRow] = useState({});
+
+  const fetchLastPricesForRow = async (idx, productId, customerId) => {
+    if (!productId) {
+      setLastPricesByRow((prev) => ({ ...prev, [idx]: { loading: false, prices: [] } }));
+      return;
+    }
+    setLastPricesByRow((prev) => ({ ...prev, [idx]: { loading: true, prices: prev[idx]?.prices || [] } }));
+    try {
+      const res = await orderService.getLastPrices(productId, customerId);
+      if (res.data?.success) {
+        setLastPricesByRow((prev) => ({
+          ...prev,
+          [idx]: { loading: false, prices: res.data.prices || [] },
+        }));
+      }
+    } catch (_) {
+      setLastPricesByRow((prev) => ({ ...prev, [idx]: { loading: false, prices: [] } }));
+    }
+  };
 
   useEffect(() => {
     if (isOpen) {
@@ -50,7 +70,7 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onS
         setTaxRate(editOrder.taxRate ?? 18);
         setDispatchBranch(editOrder.dispatchBranch || 'Main Plant');
         setDispatchNotes(editOrder.dispatchNotes || '');
-        setItems(
+        const mapped =
           (editOrder.items || []).length > 0
             ? editOrder.items.map((it) => ({
                 productId: it.product?._id || it.product || '',
@@ -60,8 +80,12 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onS
                 unitPrice: it.unitPrice || 0,
                 unit: it.unit || 'Kg',
               }))
-            : [{ productId: '', bags: '', qtyPerBag: '', quantity: 1, unitPrice: 0, unit: 'Kg' }]
-        );
+            : [{ productId: '', bags: '', qtyPerBag: '', quantity: 1, unitPrice: 0, unit: 'Kg' }];
+        setItems(mapped);
+        const editCustId = editOrder.party?._id || editOrder.party || '';
+        mapped.forEach((it, idx) => {
+          if (it.productId) fetchLastPricesForRow(idx, it.productId, editCustId);
+        });
       } else {
         setPartyId('');
         setOrderDate(new Date().toISOString().split('T')[0]);
@@ -69,6 +93,7 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onS
         setDispatchBranch('Main Plant');
         setDispatchNotes('');
         setItems([{ productId: '', bags: '', qtyPerBag: '', quantity: 1, unitPrice: 0, unit: 'Kg' }]);
+        setLastPricesByRow({});
       }
       setError('');
     }
@@ -96,6 +121,7 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onS
       newItems[index].unit = prod.unit || 'Kg';
     }
     setItems(newItems);
+    fetchLastPricesForRow(index, productId, partyId);
   };
 
   const handleItemChange = (index, field, value) => {
@@ -192,7 +218,9 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onS
             </div>
             <div>
               <h3 className="text-base font-extrabold text-white">
-                {editOrder ? `Edit Dispatch Invoice #${editOrder.orderNumber}` : 'Create Dispatch Invoice'}
+                {editOrder
+                  ? `Editing Order #${editOrder.orderNumber} (Rev ${editOrder.revision_number || 1})`
+                  : 'Create Dispatch Invoice'}
               </h3>
               <p className="text-xs text-slate-300">Itemized billing with Bags (बोरी), Qty/Bag (kg), & auto-stock deduction</p>
             </div>
@@ -221,7 +249,13 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onS
               </label>
               <select
                 value={partyId}
-                onChange={(e) => setPartyId(e.target.value)}
+                onChange={(e) => {
+                  const nextCust = e.target.value;
+                  setPartyId(nextCust);
+                  items.forEach((it, idx) => {
+                    if (it.productId) fetchLastPricesForRow(idx, it.productId, nextCust);
+                  });
+                }}
                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm font-semibold rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-sky-500 transition"
                 required
               >
@@ -384,6 +418,29 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onS
                           />
                           <span className="absolute left-2.5 top-2 text-xs text-slate-400 font-bold pointer-events-none">₹</span>
                         </div>
+                        {item.productId && lastPricesByRow[idx]?.prices?.length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                            <span className="text-[10px] font-bold text-slate-400">
+                              {lastPricesByRow[idx].prices[0]?.scope === 'GENERAL' ? 'Last general:' : 'Last 3:'}
+                            </span>
+                            {lastPricesByRow[idx].prices.map((lp, pIdx) => {
+                              const dateLabel = lp.order_date
+                                ? new Date(lp.order_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })
+                                : '';
+                              return (
+                                <button
+                                  key={`${lp.order_id || pIdx}-${lp.unit_price}`}
+                                  type="button"
+                                  onClick={() => handleItemChange(idx, 'unitPrice', lp.unit_price)}
+                                  title={`${dateLabel} • Qty ${lp.quantity} • #${lp.order_number}`}
+                                  className="px-1.5 py-0.5 rounded-md bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-300 border border-sky-500/25 text-[10px] font-mono font-bold transition cursor-pointer"
+                                >
+                                  ₹{lp.unit_price}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
 
                       {/* Action Button */}
