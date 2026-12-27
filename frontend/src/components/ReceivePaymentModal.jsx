@@ -1,11 +1,23 @@
 import React, { useState, useEffect } from 'react';
 import { X, CreditCard, Calendar, FileText, CheckCircle2, AlertCircle, RefreshCw, Info, HelpCircle } from 'lucide-react';
-import { paymentService, transactionService, orderService, partyService } from '../services/api';
+import { paymentService, transactionService, orderService, partyService, approvalService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 
 const ReceivePaymentModal = ({ isOpen, onClose, parties = [], selectedPartyId = '', onSuccess }) => {
   const { t } = useLanguage();
+  const { user } = useAuth();
+  const effRole = String(user?.memberRole || user?.role || '').toUpperCase();
+  const isOwnerOrAdmin =
+    user?.role === 'super_admin' ||
+    (user?.role === 'tenant_admin' && (!user?.memberRole || ['OWNER', 'ADMIN'].includes(effRole))) ||
+    ['OWNER', 'ADMIN'].includes(effRole);
+
+  const [thresholds, setThresholds] = useState({
+    require_approval_for_all_payments: false,
+    payment_approval_threshold: 50000,
+  });
 
   const [partyId, setPartyId] = useState(selectedPartyId || '');
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
@@ -20,6 +32,16 @@ const ReceivePaymentModal = ({ isOpen, onClose, parties = [], selectedPartyId = 
   const [openOrders, setOpenOrders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      approvalService.getSettings()
+        .then((res) => {
+          if (res.data?.success && res.data.settings) setThresholds(res.data.settings);
+        })
+        .catch(() => {});
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (selectedPartyId) {
@@ -351,32 +373,55 @@ const ReceivePaymentModal = ({ isOpen, onClose, parties = [], selectedPartyId = 
           </div>
 
           {/* Submit Actions */}
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end space-x-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white transition"
-            >
-              {t('cancel')}
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="inline-flex items-center space-x-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-lg shadow-emerald-600/30 transition disabled:opacity-50"
-            >
-              {loading ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin text-white" />
-                  <span>Processing...</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-4 h-4 text-white" />
-                  <span>{t('savePaymentBtn')}</span>
-                </>
-              )}
-            </button>
-          </div>
+          {(() => {
+            const amt = Number(amountPaid) || 0;
+            const requiresOwnerApproval =
+              !isOwnerOrAdmin &&
+              (thresholds.require_approval_for_all_payments ||
+                (amt > 0 && amt >= thresholds.payment_approval_threshold));
+            return (
+              <div className="space-y-3">
+                {requiresOwnerApproval && (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-bold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+                    <span>
+                      This payment requires Owner/Admin approval before updating the party ledger.
+                    </span>
+                  </div>
+                )}
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end space-x-3">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white transition"
+                  >
+                    {t('cancel')}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className={`inline-flex items-center space-x-2 text-white px-5 py-2.5 rounded-xl text-xs font-black shadow-lg transition disabled:opacity-50 ${
+                      requiresOwnerApproval
+                        ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 shadow-amber-500/30'
+                        : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 shadow-emerald-600/30'
+                    }`}
+                  >
+                    {loading ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin text-white" />
+                        <span>Processing...</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-4 h-4 text-white" />
+                        <span>{requiresOwnerApproval ? 'Submit for Owner Approval' : t('savePaymentBtn')}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </form>
       </div>
     </div>

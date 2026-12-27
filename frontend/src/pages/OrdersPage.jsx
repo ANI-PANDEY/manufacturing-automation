@@ -247,24 +247,46 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
                       {formatCurrency(ord.balanceDue)}
                     </td>
                     <td className="py-4 px-4">
-                      <span
-                        className={`text-[10px] font-black px-2.5 py-1 rounded-full border ${
-                          ord.paymentStatus === 'PAID'
-                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-                            : ord.paymentStatus === 'PARTIAL'
-                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
-                            : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                        }`}
-                      >
-                        {ord.paymentStatus}
-                      </span>
+                      {ord.approvalStatus === 'PENDING_APPROVAL' ? (
+                        <span className="inline-flex whitespace-nowrap text-[10px] font-black px-2.5 py-1 rounded-full border bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30">
+                          Pending Owner Approval
+                        </span>
+                      ) : ord.approvalStatus === 'REJECTED' ? (
+                        <div className="space-y-1">
+                          <span className="inline-flex whitespace-nowrap text-[10px] font-black px-2.5 py-1 rounded-full border bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30">
+                            Rejected
+                          </span>
+                          {ord.rejectionReason && (
+                            <p className="text-[10px] text-rose-500 max-w-[160px] truncate" title={ord.rejectionReason}>
+                              {ord.rejectionReason}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <span
+                          className={`text-[10px] font-black px-2.5 py-1 rounded-full border ${
+                            ord.paymentStatus === 'PAID'
+                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                              : ord.paymentStatus === 'PARTIAL'
+                              ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                              : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                          }`}
+                        >
+                          {ord.paymentStatus}
+                        </span>
+                      )}
                     </td>
                     <td className="py-4 px-4 text-center">
                       <div className="flex items-center justify-center space-x-2">
                         <button
                           onClick={() => handleOpenBillModal(ord)}
-                          className="inline-flex items-center space-x-1 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/40 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/50 text-xs font-bold px-2.5 py-1.5 rounded-xl transition transform active:scale-95"
-                          title="View Full Bill & Goods Items Breakdown"
+                          disabled={ord.approvalStatus === 'PENDING_APPROVAL' || ord.approvalStatus === 'REJECTED'}
+                          className="inline-flex items-center space-x-1 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/40 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/50 text-xs font-bold px-2.5 py-1.5 rounded-xl transition transform active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                          title={
+                            ord.approvalStatus === 'PENDING_APPROVAL'
+                              ? 'Gate pass / bill printing disabled until Owner approves'
+                              : 'View Full Bill & Goods Items Breakdown'
+                          }
                         >
                           <Eye className="w-3.5 h-3.5 text-sky-500" />
                           <span>View Bill</span>

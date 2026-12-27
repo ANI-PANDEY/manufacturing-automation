@@ -103,6 +103,39 @@ const orderSchema = new mongoose.Schema(
       enum: ['UNPAID', 'PARTIAL', 'PAID'],
       default: 'UNPAID',
     },
+    approvalStatus: {
+      type: String,
+      enum: ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'DISPATCHED'],
+      default: 'DISPATCHED',
+      index: true,
+    },
+    requestedByUserId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    requestedByRole: {
+      type: String,
+      default: '',
+    },
+    approvedByUserId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    approvedAt: {
+      type: Date,
+      default: null,
+    },
+    rejectionReason: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    selfApproved: {
+      type: Boolean,
+      default: false,
+    },
     dispatchBranch: {
       type: String,
       trim: true,

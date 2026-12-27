@@ -3,6 +3,9 @@ const Order = require('../models/Order');
 const Product = require('../models/Product');
 const Party = require('../models/Party');
 const Transaction = require('../models/Transaction');
+const ApprovalRequest = require('../models/ApprovalRequest');
+const Notification = require('../models/Notification');
+const { isOwnerOrAdmin, getEffectiveRole, loadTenantThresholds } = require('../middleware/approvalMiddleware');
 const store = require('../utils/inMemoryStore');
 const { round2 } = require('../utils/mathUtils');
 
@@ -71,12 +74,6 @@ const createOrder = async (req, res) => {
         });
       }
 
-      // Deduct stock safely with float precision
-      product.stockQuantity = Math.round((product.stockQuantity - reqQty + Number.EPSILON) * 10000) / 10000;
-      if (isDbConnected && typeof product.save === 'function') {
-        await product.save();
-      }
-
       const itemRate = round2(Number(item.unitPrice !== undefined ? item.unitPrice : product.unitPrice) || 0);
       const itemSubtotal = round2(reqQty * itemRate);
       subtotalAmount = round2(subtotalAmount + itemSubtotal);
@@ -93,20 +90,46 @@ const createOrder = async (req, res) => {
         unitPrice: itemRate,
         unit: product.unit || 'Kg',
         subtotal: itemSubtotal,
+        _productDoc: product,
       });
     }
 
     const taxAmount = round2((subtotalAmount * Number(taxRate)) / 100);
     const totalAmount = round2(subtotalAmount + taxAmount);
+    const totalOrderQty = round2(processedItems.reduce((sum, it) => sum + (it.quantity || 0), 0));
+
+    // Enforce Maker-Checker Approval Policy for Large Dispatches
+    const approvalCtx = req.approvalContext || {
+      isOwnerOrAdmin: isOwnerOrAdmin(req.user),
+      effectiveRole: getEffectiveRole(req.user),
+      thresholds: await loadTenantThresholds(req.tenantId),
+    };
+    const needsApproval =
+      !approvalCtx.isOwnerOrAdmin &&
+      (totalAmount >= approvalCtx.thresholds.large_dispatch_threshold ||
+        totalOrderQty >= approvalCtx.thresholds.large_dispatch_qty_threshold);
+
+    const cleanItems = processedItems.map(({ _productDoc, ...rest }) => rest);
+
+    if (!needsApproval) {
+      for (const it of processedItems) {
+        const prod = it._productDoc;
+        prod.stockQuantity = Math.round((prod.stockQuantity - it.quantity + Number.EPSILON) * 10000) / 10000;
+        if (isDbConnected && typeof prod.save === 'function') {
+          await prod.save();
+        }
+      }
+    }
 
     const orderNumber = `INV-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
 
     const orderPayload = {
       user: userId,
+      tenant_id: req.tenantId || null,
       orderNumber,
       party: party._id || partyId,
       orderDate: orderDate ? new Date(orderDate) : new Date(),
-      items: processedItems,
+      items: cleanItems,
       subtotalAmount,
       taxRate: Number(taxRate),
       taxAmount,
@@ -114,6 +137,12 @@ const createOrder = async (req, res) => {
       paidAmount: 0,
       balanceDue: totalAmount,
       paymentStatus: 'UNPAID',
+      approvalStatus: needsApproval ? 'PENDING_APPROVAL' : 'DISPATCHED',
+      requestedByUserId: userId,
+      requestedByRole: approvalCtx.effectiveRole,
+      approvedByUserId: !needsApproval && approvalCtx.isOwnerOrAdmin ? userId : null,
+      approvedAt: !needsApproval && approvalCtx.isOwnerOrAdmin ? new Date() : null,
+      selfApproved: !needsApproval && approvalCtx.isOwnerOrAdmin,
       dispatchBranch: (dispatchBranch && String(dispatchBranch).trim()) || 'Main Plant',
       dispatchNotes: dispatchNotes || '',
     };
@@ -139,6 +168,47 @@ const createOrder = async (req, res) => {
     }
 
     store.orders.unshift(newOrderData);
+
+    if (needsApproval) {
+      if (isDbConnected && req.tenantId && mongoose.Types.ObjectId.isValid(req.tenantId)) {
+        await ApprovalRequest.create({
+          tenant_id: req.tenantId,
+          entity_type: 'DISPATCH_ORDER',
+          entity_id: String(newOrderData._id),
+          action_type: 'APPROVAL',
+          requested_by_user_id: mongoose.Types.ObjectId.isValid(req.userId) ? req.userId : null,
+          requested_by_name: req.user?.name || req.user?.email || 'Staff',
+          requested_by_role: approvalCtx.effectiveRole,
+          amount_or_value: totalAmount,
+          summary: `#${orderNumber} · ${party.name} · ₹${totalAmount.toLocaleString('en-IN')} (${totalOrderQty} qty)`,
+          payload: {
+            orderNumber,
+            partyName: party.name,
+            totalAmount,
+            totalOrderQty,
+            items: cleanItems,
+            dispatchBranch: orderPayload.dispatchBranch,
+          },
+          status: 'PENDING',
+        });
+
+        await Notification.create({
+          tenant_id: req.tenantId,
+          category: 'approval',
+          priority: 'high',
+          title: 'Large Dispatch Approval Required',
+          message: `${req.user?.name || 'Staff'} submitted #${orderNumber} (${party.name}, ₹${totalAmount.toLocaleString('en-IN')}) for approval.`,
+          action_url: 'approvals',
+        });
+      }
+
+      return res.status(202).json({
+        success: true,
+        pendingApproval: true,
+        message: 'Large dispatch order submitted for Owner approval. Stock and gate pass are held until approved.',
+        order: newOrderData,
+      });
+    }
 
     // Update Party Current Outstanding Balance
     party.currentBalance = round2((party.currentBalance || 0) + totalAmount);

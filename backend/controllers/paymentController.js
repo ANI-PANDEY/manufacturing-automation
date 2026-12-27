@@ -3,6 +3,9 @@ const PaymentTransaction = require('../models/PaymentTransaction');
 const Transaction = require('../models/Transaction');
 const Order = require('../models/Order');
 const Party = require('../models/Party');
+const ApprovalRequest = require('../models/ApprovalRequest');
+const Notification = require('../models/Notification');
+const { isOwnerOrAdmin, getEffectiveRole, loadTenantThresholds } = require('../middleware/approvalMiddleware');
 const store = require('../utils/inMemoryStore');
 const { round2 } = require('../utils/mathUtils');
 const { generatePartyLedger } = require('../utils/ledgerEngine');
@@ -78,6 +81,93 @@ const receivePayment = async (req, res) => {
 
     const parsedPaymentDate = finalPaymentDate ? new Date(finalPaymentDate) : new Date();
     const receiptNumber = `RCP-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+
+    // Enforce Maker-Checker Approval Workflow
+    const approvalCtx = req.approvalContext || {
+      isOwnerOrAdmin: isOwnerOrAdmin(req.user),
+      effectiveRole: getEffectiveRole(req.user),
+      thresholds: await loadTenantThresholds(req.tenantId),
+    };
+    const needsApproval =
+      !approvalCtx.isOwnerOrAdmin &&
+      (approvalCtx.thresholds.require_approval_for_all_payments ||
+        parsedAmountPaid >= approvalCtx.thresholds.payment_approval_threshold);
+
+    if (needsApproval && isValidPartyObjectId) {
+      const pendingPayment = new PaymentTransaction({
+        user: userId,
+        tenant_id: req.tenantId || null,
+        receiptNumber,
+        party: party._id || partyId,
+        paymentDate: parsedPaymentDate,
+        entryDate: new Date(),
+        amountPaid: parsedAmountPaid,
+        paymentMode: paymentMode || 'BANK_TRANSFER',
+        referenceNo: finalReferenceNo || '',
+        allocationType,
+        pendingTargetOrderId: targetOrderId || null,
+        allocations: [],
+        approvalStatus: 'PENDING_APPROVAL',
+        requestedByUserId: userId,
+        requestedByRole: approvalCtx.effectiveRole,
+        selfApproved: false,
+        notes: notes || 'Pending owner approval',
+      });
+      await pendingPayment.save({ session: session || null });
+
+      if (req.tenantId && mongoose.Types.ObjectId.isValid(req.tenantId)) {
+        await ApprovalRequest.create(
+          [
+            {
+              tenant_id: req.tenantId,
+              entity_type: 'PAYMENT',
+              entity_id: String(pendingPayment._id),
+              action_type: 'APPROVAL',
+              requested_by_user_id: mongoose.Types.ObjectId.isValid(req.userId) ? req.userId : null,
+              requested_by_name: req.user?.name || req.user?.email || 'Staff',
+              requested_by_role: approvalCtx.effectiveRole,
+              amount_or_value: parsedAmountPaid,
+              summary: `${party.name} · ₹${parsedAmountPaid.toLocaleString('en-IN')} (${paymentMode || 'BANK_TRANSFER'})`,
+              payload: {
+                receiptNumber,
+                partyName: party.name,
+                amountPaid: parsedAmountPaid,
+                paymentMode: paymentMode || 'BANK_TRANSFER',
+                notes: notes || '',
+              },
+              status: 'PENDING',
+            },
+          ],
+          { session: session || undefined }
+        );
+
+        await Notification.create(
+          [
+            {
+              tenant_id: req.tenantId,
+              category: 'approval',
+              priority: 'high',
+              title: 'Payment Approval Required',
+              message: `${req.user?.name || 'Staff'} submitted ₹${parsedAmountPaid.toLocaleString('en-IN')} from ${party.name} for approval.`,
+              action_url: 'approvals',
+            },
+          ],
+          { session: session || undefined }
+        );
+      }
+
+      if (session) {
+        await session.commitTransaction();
+        session.endSession();
+      }
+
+      return res.status(202).json({
+        success: true,
+        pendingApproval: true,
+        message: 'Payment submitted for Owner approval. Ledger will update once approved.',
+        transaction: pendingPayment.toObject(),
+      });
+    }
 
     let unallocatedAmount = parsedAmountPaid;
     const allocations = [];
@@ -194,6 +284,12 @@ const receivePayment = async (req, res) => {
       referenceNo: finalReferenceNo || '',
       allocationType,
       allocations,
+      approvalStatus: 'COMPLETED',
+      selfApproved: approvalCtx.isOwnerOrAdmin,
+      requestedByUserId: userId,
+      requestedByRole: approvalCtx.effectiveRole,
+      approvedByUserId: approvalCtx.isOwnerOrAdmin ? userId : null,
+      approvedAt: approvalCtx.isOwnerOrAdmin ? new Date() : null,
       notes: notes || 'Partial payment received',
     };
 

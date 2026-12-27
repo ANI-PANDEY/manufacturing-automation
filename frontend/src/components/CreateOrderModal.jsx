@@ -1,9 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { X, ShoppingCart, Plus, Trash2, CheckCircle2, AlertCircle, Package, Scale } from 'lucide-react';
-import { orderService, inventoryService } from '../services/api';
+import { orderService, inventoryService, approvalService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
+import { useAuth } from '../context/AuthContext';
 
 const CreateOrderModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
+  const { user } = useAuth();
+  const effRole = String(user?.memberRole || user?.role || '').toUpperCase();
+  const isOwnerOrAdmin =
+    user?.role === 'super_admin' ||
+    (user?.role === 'tenant_admin' && (!user?.memberRole || ['OWNER', 'ADMIN'].includes(effRole))) ||
+    ['OWNER', 'ADMIN'].includes(effRole);
+
+  const [thresholds, setThresholds] = useState({
+    large_dispatch_threshold: 100000,
+    large_dispatch_qty_threshold: 500,
+  });
   const [partyId, setPartyId] = useState('');
   const [orderDate, setOrderDate] = useState(new Date().toISOString().split('T')[0]);
   const [taxRate, setTaxRate] = useState(18);
@@ -21,6 +33,11 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
   useEffect(() => {
     if (isOpen) {
       fetchProducts();
+      approvalService.getSettings()
+        .then((res) => {
+          if (res.data?.success && res.data.settings) setThresholds(res.data.settings);
+        })
+        .catch(() => {});
     }
   }, [isOpen]);
 
@@ -418,23 +435,50 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
           </div>
 
           {/* Action Buttons */}
-          <div className="pt-2 flex items-center justify-end space-x-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white transition"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="inline-flex items-center space-x-2 bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white px-5 py-2.5 rounded-xl text-xs font-extrabold shadow-lg shadow-sky-600/30 transition border border-sky-400/30 disabled:opacity-50"
-            >
-              <CheckCircle2 className="w-4 h-4 text-white" />
-              <span>Generate Invoice & Deduct Stock</span>
-            </button>
-          </div>
+          {(() => {
+            const sub = items.reduce((s, it) => s + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), 0);
+            const grand = sub + (sub * (Number(taxRate) || 0)) / 100;
+            const totalQty = items.reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+            const requiresOwnerApproval =
+              !isOwnerOrAdmin &&
+              (grand >= thresholds.large_dispatch_threshold ||
+                totalQty >= thresholds.large_dispatch_qty_threshold);
+            return (
+              <div className="space-y-3 pt-2">
+                {requiresOwnerApproval && (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-bold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+                    <span>
+                      Large dispatch order crosses threshold — requires Owner/Admin approval before stock deduction &amp; gate pass.
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-end space-x-3">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white transition"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className={`inline-flex items-center space-x-2 text-white px-5 py-2.5 rounded-xl text-xs font-extrabold shadow-lg transition border disabled:opacity-50 ${
+                      requiresOwnerApproval
+                        ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 shadow-amber-500/30 border-amber-400/30'
+                        : 'bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 shadow-sky-600/30 border-sky-400/30'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-4 h-4 text-white" />
+                    <span>
+                      {requiresOwnerApproval ? 'Submit for Owner Approval' : 'Generate Invoice & Deduct Stock'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </form>
       </div>
     </div>

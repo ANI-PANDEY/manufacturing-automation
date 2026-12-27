@@ -73,6 +73,44 @@ const paymentTransactionSchema = new mongoose.Schema(
       default: 'FIFO',
     },
     allocations: [allocationSchema],
+    approvalStatus: {
+      type: String,
+      enum: ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'COMPLETED'],
+      default: 'COMPLETED',
+      index: true,
+    },
+    pendingTargetOrderId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Order',
+      default: null,
+    },
+    requestedByUserId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    requestedByRole: {
+      type: String,
+      default: '',
+    },
+    approvedByUserId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    approvedAt: {
+      type: Date,
+      default: null,
+    },
+    rejectionReason: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    selfApproved: {
+      type: Boolean,
+      default: false,
+    },
     notes: {
       type: String,
       trim: true,

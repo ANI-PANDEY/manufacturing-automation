@@ -13,6 +13,7 @@ import {
   Truck,
   AlertOctagon,
   Box,
+  ShieldCheck,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -29,6 +30,7 @@ const Sidebar = ({ activeTab, setActiveTab, isCollapsed = false, toggleSidebar }
     { id: 'shipments', label: 'Purchase Shipments', icon: Truck, shortcut: 'Alt+8', color: 'text-cyan-400' },
     { id: 'damaged', label: 'Damaged Products', icon: AlertOctagon, shortcut: 'Alt+9', color: 'text-rose-400' },
     { id: 'box-fit', label: 'Box Fit Calculator', icon: Box, shortcut: 'Alt+0', color: 'text-teal-400' },
+    { id: 'approvals', label: 'Approvals Inbox', icon: ShieldCheck, shortcut: 'Alt+A', color: 'text-amber-400' },
     { id: 'migration', label: 'Old Data Migration', icon: Database, badge: 'Excel / Khata', shortcut: 'Alt+6', color: 'text-emerald-400' },
   ];
 

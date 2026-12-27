@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { attachApprovalPolicy } = require('../middleware/approvalMiddleware');
 const {
   receivePayment,
   getPartyPayments,
@@ -10,7 +11,7 @@ const {
 } = require('../controllers/paymentController');
 
 router.get('/', getAllPayments);
-router.post('/receive', receivePayment);
+router.post('/receive', attachApprovalPolicy, receivePayment);
 router.get('/party/:partyId', getPartyPayments);
 router.get('/:id', getPaymentById);
 router.put('/:id', updatePayment);

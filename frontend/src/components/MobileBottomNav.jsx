@@ -16,6 +16,7 @@ import {
   AlertOctagon,
   Box,
   Database,
+  ShieldCheck,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -188,6 +189,7 @@ const MobileBottomNav = ({
               { id: 'shipments', label: 'Purchase Shipments', icon: Truck, color: 'text-cyan-500' },
               { id: 'damaged', label: 'Damaged Products', icon: AlertOctagon, color: 'text-rose-500' },
               { id: 'box-fit', label: 'Box Fit Calculator', icon: Box, color: 'text-teal-500' },
+              { id: 'approvals', label: 'Approvals Inbox', icon: ShieldCheck, color: 'text-amber-500' },
               { id: 'migration', label: 'Old Data Migration', icon: Database, color: 'text-emerald-500' },
             ].map((mod) => {
               const ModIcon = mod.icon;
@@ -249,14 +251,14 @@ const MobileBottomNav = ({
               setMoreMenuOpen((prev) => !prev);
             }}
             className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all relative ${
-              moreMenuOpen || ['parties', 'warehouses', 'shipments', 'damaged', 'box-fit', 'migration'].includes(activeTab)
+              moreMenuOpen || ['parties', 'warehouses', 'shipments', 'damaged', 'box-fit', 'approvals', 'migration'].includes(activeTab)
                 ? 'text-emerald-600 dark:text-emerald-400 font-black'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
             }`}
           >
             <div
               className={`w-8 h-7 flex items-center justify-center rounded-lg transition-all ${
-                moreMenuOpen || ['parties', 'warehouses', 'shipments', 'damaged', 'box-fit', 'migration'].includes(activeTab)
+                moreMenuOpen || ['parties', 'warehouses', 'shipments', 'damaged', 'box-fit', 'approvals', 'migration'].includes(activeTab)
                   ? 'bg-emerald-500/15'
                   : 'bg-transparent'
               }`}

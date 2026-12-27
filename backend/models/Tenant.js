@@ -58,6 +58,25 @@ const tenantSchema = new mongoose.Schema(
       enum: ['trial', 'active', 'expiring_soon', 'expired', 'suspended'],
       default: 'trial',
     },
+    require_approval_for_all_payments: {
+      type: Boolean,
+      default: false,
+    },
+    payment_approval_threshold: {
+      type: Number,
+      default: 50000,
+      min: 0,
+    },
+    large_dispatch_threshold: {
+      type: Number,
+      default: 100000,
+      min: 0,
+    },
+    large_dispatch_qty_threshold: {
+      type: Number,
+      default: 500,
+      min: 0,
+    },
     created_at: {
       type: Date,
       default: Date.now,

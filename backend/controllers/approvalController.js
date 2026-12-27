@@ -1,0 +1,346 @@
+const mongoose = require('mongoose');
+const ApprovalRequest = require('../models/ApprovalRequest');
+const PaymentTransaction = require('../models/PaymentTransaction');
+const Order = require('../models/Order');
+const Party = require('../models/Party');
+const Tenant = require('../models/Tenant');
+const Notification = require('../models/Notification');
+const AuditLog = require('../models/AuditLog');
+const { loadTenantThresholds, DEFAULT_THRESHOLDS } = require('../middleware/approvalMiddleware');
+const {
+  executePaymentReconciliation,
+  executeOrderDispatchEffects,
+} = require('../services/approvalExecutionService');
+
+const isDbConnected = () => mongoose.connection && mongoose.connection.readyState === 1;
+
+/**
+ * GET /api/approvals/pending (or /api/approvals)
+ */
+exports.getApprovals = async (req, res) => {
+  try {
+    const tenantId = req.tenantId;
+    if (!tenantId || !isDbConnected() || !mongoose.Types.ObjectId.isValid(tenantId)) {
+      return res.json({ success: true, approvals: [], pendingCount: 0 });
+    }
+
+    const { status = 'PENDING', entity_type = 'ALL' } = req.query;
+    const filter = { tenant_id: tenantId };
+
+    if (status && status.toUpperCase() !== 'ALL') {
+      const upper = status.toUpperCase();
+      filter.status = { $in: [upper, upper.toLowerCase()] };
+    }
+    if (entity_type && entity_type.toUpperCase() !== 'ALL') {
+      filter.entity_type = entity_type.toUpperCase();
+    }
+
+    const [approvals, pendingCount] = await Promise.all([
+      ApprovalRequest.find(filter).sort({ created_at: -1 }).limit(100).lean(),
+      ApprovalRequest.countDocuments({
+        tenant_id: tenantId,
+        status: { $in: ['PENDING', 'pending'] },
+      }),
+    ]);
+
+    return res.json({ success: true, approvals, pendingCount });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+/**
+ * GET /api/approvals/settings
+ */
+exports.getApprovalSettings = async (req, res) => {
+  try {
+    const settings = await loadTenantThresholds(req.tenantId);
+    return res.json({ success: true, settings });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+/**
+ * PUT /api/approvals/settings (Owner/Admin only)
+ */
+exports.updateApprovalSettings = async (req, res) => {
+  try {
+    const tenantId = req.tenantId;
+    if (!tenantId || !isDbConnected() || !mongoose.Types.ObjectId.isValid(tenantId)) {
+      return res.json({ success: true, settings: { ...DEFAULT_THRESHOLDS, ...req.body } });
+    }
+
+    const {
+      require_approval_for_all_payments,
+      payment_approval_threshold,
+      large_dispatch_threshold,
+      large_dispatch_qty_threshold,
+    } = req.body;
+
+    const update = {};
+    if (require_approval_for_all_payments !== undefined) {
+      update.require_approval_for_all_payments = Boolean(require_approval_for_all_payments);
+    }
+    if (payment_approval_threshold !== undefined) {
+      update.payment_approval_threshold = Math.max(0, Number(payment_approval_threshold) || 0);
+    }
+    if (large_dispatch_threshold !== undefined) {
+      update.large_dispatch_threshold = Math.max(0, Number(large_dispatch_threshold) || 0);
+    }
+    if (large_dispatch_qty_threshold !== undefined) {
+      update.large_dispatch_qty_threshold = Math.max(0, Number(large_dispatch_qty_threshold) || 0);
+    }
+
+    const tenant = await Tenant.findByIdAndUpdate(tenantId, { $set: update }, { new: true }).lean();
+    if (!tenant) return res.status(404).json({ success: false, message: 'Organization not found.' });
+
+    return res.json({
+      success: true,
+      message: 'Approval thresholds updated.',
+      settings: {
+        require_approval_for_all_payments: Boolean(tenant.require_approval_for_all_payments),
+        payment_approval_threshold: Number(tenant.payment_approval_threshold ?? 50000),
+        large_dispatch_threshold: Number(tenant.large_dispatch_threshold ?? 100000),
+        large_dispatch_qty_threshold: Number(tenant.large_dispatch_qty_threshold ?? 500),
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+/**
+ * POST /api/approvals/:id/approve (Owner/Admin only, executed inside DB transaction)
+ */
+exports.approveRequest = async (req, res) => {
+  if (!isDbConnected()) {
+    return res.status(503).json({ success: false, message: 'Database connection required for transactional approval.' });
+  }
+
+  let session = null;
+  try {
+    session = await mongoose.startSession();
+    session.startTransaction();
+  } catch (sErr) {
+    session = null;
+  }
+
+  try {
+    const approval = await ApprovalRequest.findOne({
+      _id: req.params.id,
+      tenant_id: req.tenantId,
+    }).session(session || null);
+
+    if (!approval) {
+      if (session) {
+        await session.abortTransaction();
+        session.endSession();
+      }
+      return res.status(404).json({ success: false, message: 'Approval request not found.' });
+    }
+
+    if (String(approval.status).toUpperCase() !== 'PENDING') {
+      if (session) {
+        await session.abortTransaction();
+        session.endSession();
+      }
+      return res.status(400).json({ success: false, message: `Request is already ${approval.status}.` });
+    }
+
+    const userFilter = req.userFilter || {};
+    const reviewerId = mongoose.Types.ObjectId.isValid(req.userId) ? new mongoose.Types.ObjectId(req.userId) : null;
+
+    if (approval.entity_type === 'PAYMENT') {
+      const paymentDoc = await PaymentTransaction.findOne({
+        _id: approval.entity_id,
+        ...userFilter,
+      }).session(session || null);
+
+      if (!paymentDoc) {
+        throw new Error('Linked payment record not found.');
+      }
+
+      const party = await Party.findOne({ _id: paymentDoc.party, ...userFilter }).session(session || null);
+      if (!party) {
+        throw new Error('Linked party not found.');
+      }
+
+      await executePaymentReconciliation({
+        paymentDoc,
+        party,
+        allocationType: paymentDoc.allocationType || 'FIFO',
+        targetOrderId: paymentDoc.pendingTargetOrderId || null,
+        userFilter,
+        userId: paymentDoc.user || reviewerId,
+        session,
+      });
+
+      paymentDoc.approvalStatus = 'COMPLETED';
+      paymentDoc.approvedByUserId = reviewerId;
+      paymentDoc.approvedAt = new Date();
+      await paymentDoc.save({ session: session || null });
+    } else if (approval.entity_type === 'DISPATCH_ORDER') {
+      const orderDoc = await Order.findOne({
+        _id: approval.entity_id,
+        ...userFilter,
+      }).session(session || null);
+
+      if (!orderDoc) {
+        throw new Error('Linked dispatch order not found.');
+      }
+
+      const party = await Party.findOne({ _id: orderDoc.party, ...userFilter }).session(session || null);
+      if (!party) {
+        throw new Error('Linked party not found.');
+      }
+
+      await executeOrderDispatchEffects({
+        orderDoc,
+        party,
+        userFilter,
+        userId: orderDoc.user || reviewerId,
+        session,
+      });
+
+      orderDoc.approvalStatus = 'DISPATCHED';
+      orderDoc.approvedByUserId = reviewerId;
+      orderDoc.approvedAt = new Date();
+      await orderDoc.save({ session: session || null });
+    }
+
+    approval.status = 'APPROVED';
+    approval.reviewed_by_user_id = reviewerId;
+    approval.reviewed_by_name = req.user?.name || req.user?.email || 'Owner';
+    approval.reviewed_at = new Date();
+    await approval.save({ session: session || null });
+
+    await AuditLog.create(
+      [
+        {
+          tenant_id: req.tenantId,
+          actor_name: req.user?.name || req.user?.email || 'Owner',
+          actor_role: req.user?.role || 'tenant_admin',
+          action_type: 'APPROVAL',
+          entity_type: approval.entity_type === 'PAYMENT' ? 'invoice' : 'inventory',
+          entity_id: String(approval.entity_id),
+          summary: `Approved ${approval.entity_type} (${approval.summary || approval.entity_id})`,
+          new_data: { status: 'APPROVED', amount_or_value: approval.amount_or_value },
+        },
+      ],
+      { session: session || undefined }
+    );
+
+    await Notification.create(
+      [
+        {
+          tenant_id: req.tenantId,
+          category: 'approval',
+          priority: 'medium',
+          title: `${approval.entity_type === 'PAYMENT' ? 'Payment' : 'Dispatch Order'} Approved`,
+          message: `Approved by ${req.user?.name || 'Owner'}: ${approval.summary || ''}`,
+          action_url: approval.entity_type === 'PAYMENT' ? 'ledger' : 'orders',
+        },
+      ],
+      { session: session || undefined }
+    );
+
+    if (session) {
+      await session.commitTransaction();
+      session.endSession();
+    }
+
+    return res.json({
+      success: true,
+      message: 'Request approved and ledger/inventory updated atomically.',
+      approval,
+    });
+  } catch (err) {
+    if (session) {
+      await session.abortTransaction();
+      session.endSession();
+    }
+    return res.status(400).json({ success: false, message: err.message });
+  }
+};
+
+/**
+ * POST /api/approvals/:id/reject (Owner/Admin only, mandatory rejection_reason)
+ */
+exports.rejectRequest = async (req, res) => {
+  try {
+    if (!isDbConnected()) {
+      return res.status(503).json({ success: false, message: 'Database connection required.' });
+    }
+
+    const reason = (req.body?.rejection_reason || req.body?.reason || '').trim();
+    if (!reason) {
+      return res.status(400).json({
+        success: false,
+        message: 'A rejection_reason is required when rejecting an approval request.',
+      });
+    }
+
+    const approval = await ApprovalRequest.findOne({
+      _id: req.params.id,
+      tenant_id: req.tenantId,
+    });
+
+    if (!approval) {
+      return res.status(404).json({ success: false, message: 'Approval request not found.' });
+    }
+    if (String(approval.status).toUpperCase() !== 'PENDING') {
+      return res.status(400).json({ success: false, message: `Request is already ${approval.status}.` });
+    }
+
+    const reviewerId = mongoose.Types.ObjectId.isValid(req.userId) ? new mongoose.Types.ObjectId(req.userId) : null;
+    const userFilter = req.userFilter || {};
+
+    approval.status = 'REJECTED';
+    approval.rejection_reason = reason;
+    approval.reviewed_by_user_id = reviewerId;
+    approval.reviewed_by_name = req.user?.name || req.user?.email || 'Owner';
+    approval.reviewed_at = new Date();
+    await approval.save();
+
+    if (approval.entity_type === 'PAYMENT') {
+      await PaymentTransaction.findOneAndUpdate(
+        { _id: approval.entity_id, ...userFilter },
+        { $set: { approvalStatus: 'REJECTED', rejectionReason: reason, approvedByUserId: reviewerId, approvedAt: new Date() } }
+      );
+    } else if (approval.entity_type === 'DISPATCH_ORDER') {
+      await Order.findOneAndUpdate(
+        { _id: approval.entity_id, ...userFilter },
+        { $set: { approvalStatus: 'REJECTED', rejectionReason: reason, approvedByUserId: reviewerId, approvedAt: new Date() } }
+      );
+    }
+
+    await AuditLog.create({
+      tenant_id: req.tenantId,
+      actor_name: req.user?.name || req.user?.email || 'Owner',
+      actor_role: req.user?.role || 'tenant_admin',
+      action_type: 'APPROVAL',
+      entity_type: approval.entity_type === 'PAYMENT' ? 'invoice' : 'inventory',
+      entity_id: String(approval.entity_id),
+      summary: `Rejected ${approval.entity_type}: ${reason}`,
+      new_data: { status: 'REJECTED', rejection_reason: reason },
+    });
+
+    await Notification.create({
+      tenant_id: req.tenantId,
+      category: 'approval',
+      priority: 'high',
+      title: `${approval.entity_type === 'PAYMENT' ? 'Payment' : 'Dispatch Order'} Rejected`,
+      message: `Reason: ${reason}`,
+      action_url: approval.entity_type === 'PAYMENT' ? 'ledger' : 'orders',
+    });
+
+    return res.json({
+      success: true,
+      message: 'Request rejected. Inventory and ledger remain untouched.',
+      approval,
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};

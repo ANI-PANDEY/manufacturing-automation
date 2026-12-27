@@ -174,6 +174,15 @@ export const operationsService = {
   deleteCartonPreset: (id) => api.delete(`/operations/cartons/${id}`),
 };
 
+export const approvalService = {
+  getPending: (params) => api.get('/approvals/pending', { params }),
+  getAll: (params) => api.get('/approvals', { params }),
+  approve: (id) => api.post(`/approvals/${id}/approve`),
+  reject: (id, rejection_reason) => api.post(`/approvals/${id}/reject`, { rejection_reason }),
+  getSettings: () => api.get('/approvals/settings'),
+  updateSettings: (data) => api.put('/approvals/settings', data),
+};
+
 export const orgService = {
   getMembers: () => api.get('/org/team/members'),
   addMember: (data) => api.post('/org/team/members', data),

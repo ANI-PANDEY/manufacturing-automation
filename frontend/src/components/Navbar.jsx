@@ -29,6 +29,7 @@ import {
   Truck,
   AlertOctagon,
   Box,
+  ShieldCheck,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -50,6 +51,7 @@ const Navbar = ({
   setActiveTab,
   isSidebarCollapsed = false,
   toggleSidebar,
+  pendingApprovalsCount = 0,
 }) => {
   const { lang, setLang, t } = useLanguage();
   const { user, logout } = useAuth();
@@ -258,6 +260,22 @@ const Navbar = ({
               >
                 <KeyRound className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                 <span className="hidden 2xl:inline whitespace-nowrap">{t('resetPin')}</span>
+              </button>
+
+              {/* Pending Approvals Badge (Owner/Admin) */}
+              <button
+                type="button"
+                onClick={() => setActiveTab('approvals')}
+                className="relative h-9 inline-flex items-center space-x-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 sm:px-2.5 rounded-xl font-bold text-xs transition cursor-pointer shadow-sm active:scale-95 shrink-0 whitespace-nowrap"
+                title="Approvals Inbox (Payments & Large Dispatches)"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <span className="hidden xl:inline whitespace-nowrap">Approvals</span>
+                {pendingApprovalsCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black leading-tight">
+                    {pendingApprovalsCount}
+                  </span>
+                )}
               </button>
 
               {/* Smart Notification Center Bell */}
@@ -505,6 +523,7 @@ const Navbar = ({
                   { id: 'shipments', label: 'Purchase Shipments', icon: Truck, color: 'text-cyan-500' },
                   { id: 'damaged', label: 'Damaged Products', icon: AlertOctagon, color: 'text-rose-500' },
                   { id: 'box-fit', label: 'Box Fit Calculator', icon: Box, color: 'text-teal-500' },
+                  { id: 'approvals', label: 'Approvals Inbox', icon: ShieldCheck, color: 'text-amber-500' },
                   { id: 'migration', label: 'Old Data Migration', icon: Database, color: 'text-emerald-500' },
                 ].map((item) => {
                   const ItemIcon = item.icon;

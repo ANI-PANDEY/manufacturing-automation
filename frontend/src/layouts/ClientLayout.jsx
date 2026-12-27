@@ -12,6 +12,7 @@ import WarehouseInventoryPage from '../pages/WarehouseInventoryPage';
 import PurchaseShipmentsPage from '../pages/PurchaseShipmentsPage';
 import DamagedProductsPage from '../pages/DamagedProductsPage';
 import BoxFitCalculatorPage from '../pages/BoxFitCalculatorPage';
+import ApprovalsInboxPage from '../pages/ApprovalsInboxPage';
 import TeamSettingsPage from '../pages/settings/TeamSettingsPage';
 import BillingSettingsPage from '../pages/settings/BillingSettingsPage';
 import AuditLogsSettingsPage from '../pages/settings/AuditLogsSettingsPage';
@@ -27,7 +28,7 @@ import IndustrySelectorModal from '../components/IndustrySelectorModal';
 import ResetPasswordModal from '../components/ResetPasswordModal';
 import DataMigrationModal from '../components/DataMigrationModal';
 
-import { partyService } from '../services/api';
+import { partyService, approvalService } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
 const ClientLayout = ({ darkMode, toggleTheme }) => {
@@ -37,6 +38,7 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [parties, setParties] = useState([]);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
 
   // Modals state
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
@@ -140,6 +142,11 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
   useEffect(() => {
     if (isAuthenticated) {
       fetchParties();
+      approvalService.getPending({ status: 'PENDING' })
+        .then((res) => {
+          if (res.data?.success) setPendingApprovalsCount(res.data.pendingCount || 0);
+        })
+        .catch(() => {});
     }
   }, [refreshTrigger, isAuthenticated, impersonatedTenant?._id]);
 
@@ -210,6 +217,7 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
         setActiveTab={setActiveTab}
         isSidebarCollapsed={isSidebarCollapsed}
         toggleSidebar={toggleSidebar}
+        pendingApprovalsCount={pendingApprovalsCount}
       />
 
       <div className="flex flex-1 overflow-hidden w-full">
@@ -280,6 +288,10 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
             )}
 
             {activeTab === 'box-fit' && <BoxFitCalculatorPage />}
+
+            {activeTab === 'approvals' && (
+              <ApprovalsInboxPage onApprovalsChanged={handleTriggerRefresh} />
+            )}
 
             {activeTab === 'team' && (
               <TeamSettingsPage onOpenPinModal={() => setIsPinModalOpen(true)} />
