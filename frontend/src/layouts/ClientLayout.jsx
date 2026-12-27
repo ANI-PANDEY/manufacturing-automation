@@ -240,6 +240,7 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
                 onOpenInwardModal={() => setIsInwardModalOpen(true)}
                 onOpenMigrationModal={handleOpenMigrationModal}
                 refreshTrigger={refreshTrigger}
+                pendingApprovalsCount={pendingApprovalsCount}
               />
             )}
 
@@ -313,6 +314,7 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
         onOpenPaymentModal={handleOpenPaymentModal}
         onOpenOrderModal={() => setIsOrderModalOpen(true)}
         onOpenInwardModal={() => setIsInwardModalOpen(true)}
+        pendingApprovalsCount={pendingApprovalsCount}
       />
 
       {/* Global Modals */}

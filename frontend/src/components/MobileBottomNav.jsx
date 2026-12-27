@@ -26,6 +26,7 @@ const MobileBottomNav = ({
   onOpenPaymentModal,
   onOpenOrderModal,
   onOpenInwardModal,
+  pendingApprovalsCount = 0,
 }) => {
   const { t } = useLanguage();
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
@@ -210,7 +211,12 @@ const MobileBottomNav = ({
                   }`}
                 >
                   <ModIcon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : mod.color}`} />
-                  <span>{mod.label}</span>
+                  <span className="flex-1 text-left">{mod.label}</span>
+                  {mod.id === 'approvals' && pendingApprovalsCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">
+                      {pendingApprovalsCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -257,13 +263,18 @@ const MobileBottomNav = ({
             }`}
           >
             <div
-              className={`w-8 h-7 flex items-center justify-center rounded-lg transition-all ${
+              className={`relative w-8 h-7 flex items-center justify-center rounded-lg transition-all ${
                 moreMenuOpen || ['parties', 'warehouses', 'shipments', 'damaged', 'box-fit', 'approvals', 'migration'].includes(activeTab)
                   ? 'bg-emerald-500/15'
                   : 'bg-transparent'
               }`}
             >
               <LayoutGrid className="w-4 h-4 stroke-2" />
+              {pendingApprovalsCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-amber-500 text-slate-950 text-[9px] font-black flex items-center justify-center">
+                  {pendingApprovalsCount}
+                </span>
+              )}
             </div>
             <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[54px]">
               {t('more')}

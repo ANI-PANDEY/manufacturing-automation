@@ -208,10 +208,10 @@ const Navbar = ({
                 </div>
               )}
 
-              {/* Direct Compact Reset Password / PIN Button */}
+              {/* Direct Compact Reset Password / PIN Button (Desktop/Tablet - also in Profile & Drawer on phone) */}
               <button
                 onClick={() => onOpenResetPasswordModal && onOpenResetPasswordModal()}
-                className="h-9 inline-flex items-center space-x-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 sm:px-2.5 rounded-xl font-bold text-xs transition cursor-pointer shadow-sm active:scale-95 shrink-0 whitespace-nowrap"
+                className="hidden sm:inline-flex h-9 items-center space-x-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 sm:px-2.5 rounded-xl font-bold text-xs transition cursor-pointer shadow-sm active:scale-95 shrink-0 whitespace-nowrap"
                 title="Reset or Change Password with Secret PIN"
               >
                 <KeyRound className="w-3.5 h-3.5 text-amber-500 shrink-0" />
@@ -495,7 +495,12 @@ const Navbar = ({
                         }`}
                     >
                       <ItemIcon className={`w-4 h-4 ${isActive ? 'text-white' : item.color}`} />
-                      <span>{item.label}</span>
+                      <span className="flex-1">{item.label}</span>
+                      {item.id === 'approvals' && pendingApprovalsCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black">
+                          {pendingApprovalsCount}
+                        </span>
+                      )}
                     </button>
                   );
                 })}

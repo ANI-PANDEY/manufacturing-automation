@@ -15,6 +15,7 @@ import {
   TrendingUp,
   Database,
   FileSpreadsheet,
+  ShieldCheck,
 } from 'lucide-react';
 import { partyService, orderService, inventoryService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
@@ -27,6 +28,7 @@ const DashboardPage = ({
   onOpenInwardModal,
   onOpenMigrationModal,
   refreshTrigger,
+  pendingApprovalsCount = 0,
 }) => {
   const { t } = useLanguage();
   const [parties, setParties] = useState([]);
@@ -68,6 +70,30 @@ const DashboardPage = ({
 
   return (
     <div className="space-y-6">
+      {/* Pending Approvals Alert Banner (Mobile & Desktop) */}
+      {pendingApprovalsCount > 0 && (
+        <button
+          type="button"
+          onClick={() => onNavigate('approvals')}
+          className="w-full text-left bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-amber-500/15 hover:from-amber-500/25 hover:to-orange-500/20 border border-amber-500/40 rounded-2xl p-3.5 sm:p-4 flex items-center justify-between gap-3 transition cursor-pointer shadow-sm"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center shrink-0 shadow-md shadow-amber-500/25">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs sm:text-sm font-black text-amber-800 dark:text-amber-300">
+                {pendingApprovalsCount} Pending Approval Request{pendingApprovalsCount > 1 ? 's' : ''}
+              </p>
+              <p className="text-[11px] text-amber-700/80 dark:text-amber-400/80">
+                Staff payments or large dispatches waiting for review — Tap to open {t('approvalsInbox')}
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
+        </button>
+      )}
+
       {/* Migration & Old Data Import Hub Banner */}
       <div className="bg-gradient-to-r from-slate-900 via-indigo-950/60 to-slate-900 border border-indigo-500/30 rounded-3xl p-4 sm:p-5 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center space-x-3.5">
