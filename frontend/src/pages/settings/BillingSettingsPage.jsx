@@ -482,6 +482,9 @@ const BillingSettingsPage = () => {
                           {formatCurrency(price)}
                           <span className="text-[11px] font-normal text-slate-500">/{billingCycle}</span>
                         </p>
+                        <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-2.5 py-1.5">
+                          With this activation, you&apos;ll get up to {p.max_users || 5} users.
+                        </p>
                         <ul className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
                           {(p.features || []).map((f, idx) => (
                             <li key={idx} className="flex items-start gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">

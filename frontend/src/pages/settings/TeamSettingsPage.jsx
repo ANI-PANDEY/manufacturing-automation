@@ -270,10 +270,16 @@ const TeamSettingsPage = ({ onOpenPinModal }) => {
             <button
               type="button"
               onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 justify-center px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition cursor-pointer"
+              disabled={seatsUsed >= seatLimit}
+              title={
+                seatsUsed >= seatLimit
+                  ? `Seat limit reached (${seatsUsed}/${seatLimit}). Activate or upgrade your plan in Billing & Plans.`
+                  : 'Add a new staff member'
+              }
+              className="inline-flex items-center gap-1.5 justify-center px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <UserPlus className="w-4 h-4" />
-              <span>Add Staff Member</span>
+              <span>{seatsUsed >= seatLimit ? `Seat Limit Reached (${seatsUsed}/${seatLimit})` : 'Add Staff Member'}</span>
             </button>
           </PermissionGate>
         </div>
@@ -315,7 +321,9 @@ const TeamSettingsPage = ({ onOpenPinModal }) => {
               Staff Seat Usage: {seatsUsed} / {seatLimit} Active Seats
             </p>
             <p className="text-[11px] text-slate-500">
-              Upgrade your plan or add extra staff seats in Billing & Plans.
+              {seatLimit <= 1
+                ? 'Activate an eligible plan in Billing & Plans to unlock up to 5 users.'
+                : 'Upgrade your plan or add extra staff seats in Billing & Plans.'}
             </p>
           </div>
         </div>

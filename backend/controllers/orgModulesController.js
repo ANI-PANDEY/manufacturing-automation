@@ -121,6 +121,39 @@ const resolveOrgId = async (req) => {
   return 'ten_default_001';
 };
 
+const resolveEffectiveSeatLimit = async (orgId) => {
+  if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
+    const [tenant, latestSub] = await Promise.all([
+      Tenant.findById(orgId).select('status').lean(),
+      Subscription.findOne({ tenant_id: orgId }).sort({ renewal_date: -1 }).populate('plan_id').lean(),
+    ]);
+    const isPaidActive =
+      latestSub &&
+      latestSub.payment_status === 'paid' &&
+      tenant?.status !== 'trial' &&
+      tenant?.status !== 'expired' &&
+      tenant?.status !== 'suspended';
+
+    if (!isPaidActive) {
+      return 1; // Unactivated / trial accounts are limited to 1 user (Owner) until plan is activated
+    }
+    return (latestSub.plan_id?.max_users || 5) + (latestSub.addon_extra_seats || 0);
+  }
+
+  const tenant = (store.tenants || []).find((t) => String(t._id) === String(orgId));
+  const subs = (store.subscriptions || []).filter((s) => String(s.tenant_id) === String(orgId));
+  const latestSub = subs[0];
+  const isPaidActive =
+    latestSub &&
+    latestSub.payment_status === 'paid' &&
+    tenant?.status !== 'trial' &&
+    tenant?.status !== 'expired' &&
+    tenant?.status !== 'suspended';
+  if (!isPaidActive) return 1;
+  const plan = (store.plans || []).find((p) => String(p._id) === String(latestSub.plan_id));
+  return (plan?.max_users || 5) + (latestSub.addon_extra_seats || 0);
+};
+
 // ============================================================================
 // STAGE 3: TEAM & STAFF RBAC + 4-DIGIT PIN QUICK SWITCH
 // ============================================================================
@@ -128,7 +161,7 @@ exports.getMembers = async (req, res) => {
   try {
     const orgId = await resolveOrgId(req);
     let members = [];
-    let seatLimit = 5;
+    const seatLimit = await resolveEffectiveSeatLimit(orgId);
 
     if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
       members = await OrgMember.find({ tenant_id: orgId }).sort({ created_at: 1 }).lean();
@@ -145,18 +178,8 @@ exports.getMembers = async (req, res) => {
         });
         members = [ownerMember.toObject()];
       }
-      const latestSub = await Subscription.findOne({ tenant_id: orgId }).sort({ renewal_date: -1 }).populate('plan_id').lean();
-      if (latestSub) {
-        seatLimit = (latestSub.plan_id?.max_users || 5) + (latestSub.addon_extra_seats || 0);
-      }
     } else {
       members = (store.orgMembers || []).filter((m) => String(m.tenant_id) === String(orgId));
-      const subs = (store.subscriptions || []).filter((s) => String(s.tenant_id) === String(orgId));
-      const latestSub = subs[0];
-      if (latestSub) {
-        const plan = (store.plans || []).find((p) => String(p._id) === String(latestSub.plan_id));
-        seatLimit = (plan?.max_users || 5) + (latestSub.addon_extra_seats || 0);
-      }
     }
 
     const sanitized = members.map(({ quick_pin_hash, ...rest }) => ({
@@ -208,14 +231,16 @@ exports.addMember = async (req, res) => {
     let createdUserId = null;
 
     if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
-      const latestSub = await Subscription.findOne({ tenant_id: orgId }).sort({ renewal_date: -1 }).populate('plan_id').lean();
-      const seatLimit = (latestSub?.plan_id?.max_users || 5) + (latestSub?.addon_extra_seats || 0);
+      const seatLimit = await resolveEffectiveSeatLimit(orgId);
       const activeCount = await OrgMember.countDocuments({ tenant_id: orgId, is_active: true });
 
       if (activeCount >= seatLimit) {
         return res.status(403).json({
           success: false,
-          message: `Seat limit reached (${activeCount}/${seatLimit}). Upgrade plan or buy extra staff seats in Billing.`,
+          message:
+            seatLimit <= 1
+              ? 'Activate or upgrade to an eligible plan in Billing & Plans to unlock up to 5 users.'
+              : `Seat limit reached (${activeCount}/${seatLimit}). Upgrade plan or buy extra staff seats in Billing.`,
         });
       }
 
@@ -263,6 +288,17 @@ exports.addMember = async (req, res) => {
         throw memberErr;
       }
     } else {
+      const seatLimit = await resolveEffectiveSeatLimit(orgId);
+      const activeCount = (store.orgMembers || []).filter((m) => String(m.tenant_id) === String(orgId) && m.is_active).length;
+      if (activeCount >= seatLimit) {
+        return res.status(403).json({
+          success: false,
+          message:
+            seatLimit <= 1
+              ? 'Activate or upgrade to an eligible plan in Billing & Plans to unlock up to 5 users.'
+              : `Seat limit reached (${activeCount}/${seatLimit}). Upgrade plan or buy extra staff seats in Billing.`,
+        });
+      }
       store.users = store.users || [];
       if (cleanEmail) {
         if (store.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
@@ -534,7 +570,7 @@ exports.getBillingOverview = async (req, res) => {
       invoices,
       usage: {
         seatsUsed,
-        seatLimit: (subscription?.plan_id?.max_users || 5) + (subscription?.addon_extra_seats || 0),
+        seatLimit: await resolveEffectiveSeatLimit(orgId),
         monthlyInvoicesUsed,
         monthlyInvoiceLimit: subscription?.plan_id?.name === 'Enterprise' ? 10000 : subscription?.plan_id?.name === 'Growth' ? 2000 : 500,
         daysRemaining,
