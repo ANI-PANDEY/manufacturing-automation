@@ -60,11 +60,11 @@ const tenantSchema = new mongoose.Schema(
     },
     require_approval_for_all_payments: {
       type: Boolean,
-      default: false,
+      default: true,
     },
     payment_approval_threshold: {
       type: Number,
-      default: 50000,
+      default: 0,
       min: 0,
     },
     large_dispatch_threshold: {

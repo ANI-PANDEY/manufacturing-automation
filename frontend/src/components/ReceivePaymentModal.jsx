@@ -4,19 +4,22 @@ import { paymentService, transactionService, orderService, partyService, approva
 import { formatCurrency } from '../utils/exportUtils';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 
 const ReceivePaymentModal = ({ isOpen, onClose, parties = [], selectedPartyId = '', onSuccess }) => {
   const { t } = useLanguage();
   const { user } = useAuth();
-  const effRole = String(user?.memberRole || user?.role || '').toUpperCase();
-  const isOwnerOrAdmin =
-    user?.role === 'super_admin' ||
-    (user?.role === 'tenant_admin' && (!user?.memberRole || ['OWNER', 'ADMIN'].includes(effRole))) ||
-    ['OWNER', 'ADMIN'].includes(effRole);
+  const { activeStaff } = usePermissions();
+  const activeRole = String(activeStaff?.role || user?.memberRole || user?.role || '').toUpperCase();
+  const isOwnerOrAdmin = activeStaff
+    ? ['OWNER', 'ADMIN'].includes(activeRole)
+    : user?.role === 'super_admin' ||
+      (user?.role === 'tenant_admin' && (!user?.memberRole || ['OWNER', 'ADMIN'].includes(activeRole))) ||
+      ['OWNER', 'ADMIN'].includes(activeRole);
 
   const [thresholds, setThresholds] = useState({
-    require_approval_for_all_payments: false,
-    payment_approval_threshold: 50000,
+    require_approval_for_all_payments: true,
+    payment_approval_threshold: 0,
   });
 
   const [partyId, setPartyId] = useState(selectedPartyId || '');

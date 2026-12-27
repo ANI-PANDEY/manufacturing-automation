@@ -3,14 +3,17 @@ import { X, ShoppingCart, Plus, Trash2, CheckCircle2, AlertCircle, Package, Scal
 import { orderService, inventoryService, approvalService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 
 const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onSuccess }) => {
   const { user } = useAuth();
-  const effRole = String(user?.memberRole || user?.role || '').toUpperCase();
-  const isOwnerOrAdmin =
-    user?.role === 'super_admin' ||
-    (user?.role === 'tenant_admin' && (!user?.memberRole || ['OWNER', 'ADMIN'].includes(effRole))) ||
-    ['OWNER', 'ADMIN'].includes(effRole);
+  const { activeStaff } = usePermissions();
+  const activeRole = String(activeStaff?.role || user?.memberRole || user?.role || '').toUpperCase();
+  const isOwnerOrAdmin = activeStaff
+    ? ['OWNER', 'ADMIN'].includes(activeRole)
+    : user?.role === 'super_admin' ||
+      (user?.role === 'tenant_admin' && (!user?.memberRole || ['OWNER', 'ADMIN'].includes(activeRole))) ||
+      ['OWNER', 'ADMIN'].includes(activeRole);
 
   const [thresholds, setThresholds] = useState({
     large_dispatch_threshold: 100000,

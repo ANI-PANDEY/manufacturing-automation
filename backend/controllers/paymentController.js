@@ -5,7 +5,7 @@ const Order = require('../models/Order');
 const Party = require('../models/Party');
 const ApprovalRequest = require('../models/ApprovalRequest');
 const Notification = require('../models/Notification');
-const { isOwnerOrAdmin, getEffectiveRole, loadTenantThresholds } = require('../middleware/approvalMiddleware');
+const { isOwnerOrAdmin, getEffectiveRole, getEffectiveActorName, loadTenantThresholds } = require('../middleware/approvalMiddleware');
 const store = require('../utils/inMemoryStore');
 const { round2 } = require('../utils/mathUtils');
 const { generatePartyLedger } = require('../utils/ledgerEngine');
@@ -84,8 +84,9 @@ const receivePayment = async (req, res) => {
 
     // Enforce Maker-Checker Approval Workflow
     const approvalCtx = req.approvalContext || {
-      isOwnerOrAdmin: isOwnerOrAdmin(req.user),
-      effectiveRole: getEffectiveRole(req.user),
+      isOwnerOrAdmin: isOwnerOrAdmin(req.user, req),
+      effectiveRole: getEffectiveRole(req.user, req),
+      actorName: getEffectiveActorName(req.user, req),
       thresholds: await loadTenantThresholds(req.tenantId),
     };
     const needsApproval =
@@ -124,7 +125,7 @@ const receivePayment = async (req, res) => {
               entity_id: String(pendingPayment._id),
               action_type: 'APPROVAL',
               requested_by_user_id: mongoose.Types.ObjectId.isValid(req.userId) ? req.userId : null,
-              requested_by_name: req.user?.name || req.user?.email || 'Staff',
+              requested_by_name: approvalCtx.actorName || req.user?.name || req.user?.email || 'Staff',
               requested_by_role: approvalCtx.effectiveRole,
               amount_or_value: parsedAmountPaid,
               summary: `${party.name} · ₹${parsedAmountPaid.toLocaleString('en-IN')} (${paymentMode || 'BANK_TRANSFER'})`,
@@ -148,7 +149,7 @@ const receivePayment = async (req, res) => {
               category: 'approval',
               priority: 'high',
               title: 'Payment Approval Required',
-              message: `${req.user?.name || 'Staff'} submitted ₹${parsedAmountPaid.toLocaleString('en-IN')} from ${party.name} for approval.`,
+              message: `${approvalCtx.actorName || 'Staff'} submitted ₹${parsedAmountPaid.toLocaleString('en-IN')} from ${party.name} for approval.`,
               action_url: 'approvals',
             },
           ],

@@ -14,14 +14,17 @@ import {
 import { approvalService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
 
 const ApprovalsInboxPage = ({ onApprovalsChanged }) => {
   const { user } = useAuth();
-  const effRole = String(user?.memberRole || user?.role || '').toUpperCase();
-  const isOwnerOrAdmin =
-    user?.role === 'super_admin' ||
-    (user?.role === 'tenant_admin' && (!user?.memberRole || ['OWNER', 'ADMIN'].includes(effRole))) ||
-    ['OWNER', 'ADMIN'].includes(effRole);
+  const { activeStaff } = usePermissions();
+  const activeRole = String(activeStaff?.role || user?.memberRole || user?.role || '').toUpperCase();
+  const isOwnerOrAdmin = activeStaff
+    ? ['OWNER', 'ADMIN'].includes(activeRole)
+    : user?.role === 'super_admin' ||
+      (user?.role === 'tenant_admin' && (!user?.memberRole || ['OWNER', 'ADMIN'].includes(activeRole))) ||
+      ['OWNER', 'ADMIN'].includes(activeRole);
 
   const [approvals, setApprovals] = useState([]);
   const [pendingCount, setPendingCount] = useState(0);
@@ -38,8 +41,8 @@ const ApprovalsInboxPage = ({ onApprovalsChanged }) => {
   // Threshold Settings
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState({
-    require_approval_for_all_payments: false,
-    payment_approval_threshold: 50000,
+    require_approval_for_all_payments: true,
+    payment_approval_threshold: 0,
     large_dispatch_threshold: 100000,
     large_dispatch_qty_threshold: 500,
   });

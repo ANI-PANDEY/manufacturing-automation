@@ -3,6 +3,9 @@ const Transaction = require('../models/Transaction');
 const Party = require('../models/Party');
 const Order = require('../models/Order');
 const PaymentTransaction = require('../models/PaymentTransaction');
+const ApprovalRequest = require('../models/ApprovalRequest');
+const Notification = require('../models/Notification');
+const { isOwnerOrAdmin, getEffectiveRole, getEffectiveActorName, loadTenantThresholds } = require('../middleware/approvalMiddleware');
 const store = require('../utils/inMemoryStore');
 const { round2 } = require('../utils/mathUtils');
 
@@ -63,10 +66,86 @@ const receivePayment = async (req, res) => {
     }
 
     if (!party) {
-      return res.status(404).json({ success: false, message: 'Party / Customer not found' });
+      return res.status(404).json({ success: false, message: 'Party not found' });
     }
 
     const txDate = date || paymentDate ? new Date(date || paymentDate) : new Date();
+    const receiptNo =
+      referenceId ||
+      referenceNo ||
+      `RCP-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+
+    // Enforce Maker-Checker Approval Policy on /api/transactions/receive-payment too
+    const approvalCtx = req.approvalContext || {
+      isOwnerOrAdmin: isOwnerOrAdmin(req.user, req),
+      effectiveRole: getEffectiveRole(req.user, req),
+      actorName: getEffectiveActorName(req.user, req),
+      thresholds: await loadTenantThresholds(req.tenantId),
+    };
+    const needsApproval =
+      !approvalCtx.isOwnerOrAdmin &&
+      (approvalCtx.thresholds.require_approval_for_all_payments ||
+        parsedAmount >= approvalCtx.thresholds.payment_approval_threshold);
+
+    if (needsApproval && isValidPartyId) {
+      const pendingPayment = await PaymentTransaction.create({
+        user: userId,
+        tenant_id: req.tenantId || null,
+        receiptNumber: receiptNo,
+        party: party._id || partyId,
+        paymentDate: txDate,
+        entryDate: new Date(),
+        amountPaid: parsedAmount,
+        paymentMode: finalPaymentMode,
+        referenceNo: referenceId || referenceNo || '',
+        allocationType: 'FIFO',
+        allocations: [],
+        approvalStatus: 'PENDING_APPROVAL',
+        requestedByUserId: mongoose.Types.ObjectId.isValid(req.userId) ? req.userId : null,
+        requestedByRole: approvalCtx.effectiveRole,
+        selfApproved: false,
+        notes: notes || 'Pending owner approval',
+      });
+
+      if (req.tenantId && mongoose.Types.ObjectId.isValid(req.tenantId)) {
+        await ApprovalRequest.create({
+          tenant_id: req.tenantId,
+          entity_type: 'PAYMENT',
+          entity_id: String(pendingPayment._id),
+          action_type: 'APPROVAL',
+          requested_by_user_id: mongoose.Types.ObjectId.isValid(req.userId) ? req.userId : null,
+          requested_by_name: approvalCtx.actorName,
+          requested_by_role: approvalCtx.effectiveRole,
+          amount_or_value: parsedAmount,
+          summary: `${party.name} · ₹${parsedAmount.toLocaleString('en-IN')} (${finalPaymentMode})`,
+          payload: {
+            receiptNumber: receiptNo,
+            partyName: party.name,
+            amountPaid: parsedAmount,
+            paymentMode: finalPaymentMode,
+            notes: notes || '',
+          },
+          status: 'PENDING',
+        });
+
+        await Notification.create({
+          tenant_id: req.tenantId,
+          category: 'approval',
+          priority: 'high',
+          title: 'Payment Approval Required',
+          message: `${approvalCtx.actorName} submitted ₹${parsedAmount.toLocaleString('en-IN')} from ${party.name} for approval.`,
+          action_url: 'approvals',
+        });
+      }
+
+      return res.status(202).json({
+        success: true,
+        pendingApproval: true,
+        message: 'Payment submitted for Owner approval. Ledger will update once approved.',
+        transaction: pendingPayment.toObject(),
+      });
+    }
+
     const refCode = referenceId || referenceNo || `RCP-${Date.now().toString().slice(-6)}`;
     const txNotes = notes ? String(notes).trim() : `Payment received via ${finalPaymentMode}`;
 

@@ -3,22 +3,38 @@ const Tenant = require('../models/Tenant');
 
 const OWNER_ADMIN_ROLES = new Set(['OWNER', 'ADMIN', 'TENANT_ADMIN', 'SUPER_ADMIN']);
 
-const getEffectiveRole = (user) => {
+const getEffectiveRole = (user, req = null) => {
+  const staffHeaderRole = req?.headers?.['x-staff-role'];
+  if (staffHeaderRole && String(staffHeaderRole).trim()) {
+    return String(staffHeaderRole).trim().toUpperCase();
+  }
   if (!user) return 'STAFF';
-  // If switched to a staff PIN session, memberRole overrides
   const raw = user.memberRole || user.role || '';
   return String(raw).trim().toUpperCase();
 };
 
-const isOwnerOrAdmin = (user) => {
+const getEffectiveActorName = (user, req = null) => {
+  const staffHeaderName = req?.headers?.['x-staff-name'];
+  if (staffHeaderName && String(staffHeaderName).trim()) {
+    return String(staffHeaderName).trim();
+  }
+  return user?.name || user?.email || 'Staff';
+};
+
+const isOwnerOrAdmin = (user, req = null) => {
   if (!user) return false;
+  // If a staff PIN shift is active, enforce that staff member's role!
+  const staffHeaderRole = req?.headers?.['x-staff-role'];
+  if (staffHeaderRole && String(staffHeaderRole).trim()) {
+    return OWNER_ADMIN_ROLES.has(String(staffHeaderRole).trim().toUpperCase());
+  }
   if (user.role === 'super_admin' || user.role === 'tenant_admin') {
     if (user.memberRole) {
       return OWNER_ADMIN_ROLES.has(String(user.memberRole).trim().toUpperCase());
     }
     return true;
   }
-  return OWNER_ADMIN_ROLES.has(getEffectiveRole(user));
+  return OWNER_ADMIN_ROLES.has(getEffectiveRole(user, req));
 };
 
 const requireRole = (allowedRoles = ['OWNER', 'ADMIN']) => {
@@ -27,9 +43,9 @@ const requireRole = (allowedRoles = ['OWNER', 'ADMIN']) => {
     if (!req.user) {
       return res.status(401).json({ success: false, message: 'Authentication required.' });
     }
-    const effRole = getEffectiveRole(req.user);
+    const effRole = getEffectiveRole(req.user, req);
     const hasOwnerBypass =
-      normalized.some((r) => OWNER_ADMIN_ROLES.has(r)) && isOwnerOrAdmin(req.user);
+      normalized.some((r) => OWNER_ADMIN_ROLES.has(r)) && isOwnerOrAdmin(req.user, req);
 
     if (hasOwnerBypass || normalized.includes(effRole)) {
       return next();
@@ -44,8 +60,8 @@ const requireRole = (allowedRoles = ['OWNER', 'ADMIN']) => {
 };
 
 const DEFAULT_THRESHOLDS = {
-  require_approval_for_all_payments: false,
-  payment_approval_threshold: 50000,
+  require_approval_for_all_payments: true,
+  payment_approval_threshold: 0,
   large_dispatch_threshold: 100000,
   large_dispatch_qty_threshold: 500,
 };
@@ -60,9 +76,10 @@ const loadTenantThresholds = async (tenantId) => {
   if (!tenant) return { ...DEFAULT_THRESHOLDS };
 
   return {
-    require_approval_for_all_payments: Boolean(tenant.require_approval_for_all_payments),
+    require_approval_for_all_payments:
+      tenant.require_approval_for_all_payments !== undefined ? Boolean(tenant.require_approval_for_all_payments) : true,
     payment_approval_threshold:
-      tenant.payment_approval_threshold !== undefined ? Number(tenant.payment_approval_threshold) : 50000,
+      tenant.payment_approval_threshold !== undefined ? Number(tenant.payment_approval_threshold) : 0,
     large_dispatch_threshold:
       tenant.large_dispatch_threshold !== undefined ? Number(tenant.large_dispatch_threshold) : 100000,
     large_dispatch_qty_threshold:
@@ -76,7 +93,6 @@ const loadTenantThresholds = async (tenantId) => {
  */
 const attachApprovalPolicy = async (req, res, next) => {
   try {
-    // Whitelist protection: never trust status / approvalStatus / selfApproved from client body
     if (req.body && typeof req.body === 'object') {
       delete req.body.approvalStatus;
       delete req.body.selfApproved;
@@ -87,12 +103,13 @@ const attachApprovalPolicy = async (req, res, next) => {
       }
     }
 
-    const ownerOrAdmin = isOwnerOrAdmin(req.user);
+    const ownerOrAdmin = isOwnerOrAdmin(req.user, req);
     const thresholds = await loadTenantThresholds(req.tenantId);
 
     req.approvalContext = {
       isOwnerOrAdmin: ownerOrAdmin,
-      effectiveRole: getEffectiveRole(req.user),
+      effectiveRole: getEffectiveRole(req.user, req),
+      actorName: getEffectiveActorName(req.user, req),
       thresholds,
     };
     return next();
@@ -104,6 +121,7 @@ const attachApprovalPolicy = async (req, res, next) => {
 module.exports = {
   isOwnerOrAdmin,
   getEffectiveRole,
+  getEffectiveActorName,
   requireRole,
   loadTenantThresholds,
   attachApprovalPolicy,
