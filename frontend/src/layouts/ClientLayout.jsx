@@ -29,10 +29,26 @@ import DataMigrationModal from '../components/DataMigrationModal';
 
 import { partyService, approvalService } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { usePermissions } from '../hooks/usePermissions';
+
+const TAB_PERMISSIONS = {
+  dashboard: [],
+  ledger: ['can_receive_payment', 'can_view_reports'],
+  parties: ['can_create_bill', 'can_receive_payment', 'can_view_reports'],
+  orders: ['can_create_bill', 'can_edit_bill', 'can_delete_bill'],
+  inventory: ['can_edit_stock'],
+  warehouses: ['can_edit_stock'],
+  shipments: ['can_manage_shipments', 'can_edit_stock'],
+  damaged: ['can_manage_shipments', 'can_edit_stock'],
+  approvals: ['__OWNER_ONLY__'],
+  billing: ['can_manage_billing'],
+  'audit-logs': ['can_view_reports', 'can_manage_staff'],
+};
 
 const ClientLayout = ({ darkMode, toggleTheme }) => {
   const navigate = useNavigate();
   const { user, isAuthenticated, impersonatedTenant, stopImpersonation } = useAuth();
+  const { hasAnyPermission, isOwnerOrAdmin } = usePermissions();
 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [parties, setParties] = useState([]);
@@ -231,6 +247,43 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
         {/* Main Content Area */}
         <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 lg:p-6 xl:p-8 pb-28 sm:pb-24 md:pb-8 custom-scrollbar w-full">
           <div className="w-full max-w-7xl mx-auto">
+            {(() => {
+              const reqPerms = TAB_PERMISSIONS[activeTab];
+              const isAllowed =
+                !reqPerms ||
+                reqPerms.length === 0 ||
+                (reqPerms.includes('__OWNER_ONLY__') ? isOwnerOrAdmin : hasAnyPermission(reqPerms));
+              if (!isAllowed) {
+                return (
+                  <div className="bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-500/30 rounded-3xl p-8 text-center max-w-lg mx-auto my-8 shadow-sm space-y-3">
+                    <div className="w-12 h-12 rounded-2xl bg-rose-500/15 text-rose-500 flex items-center justify-center mx-auto">
+                      <ShieldAlert className="w-6 h-6" />
+                    </div>
+                    <h2 className="text-lg font-black text-slate-900 dark:text-white">Access Restricted</h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Your current role &amp; access control settings do not permit access to this section. Contact your Organization Owner to request permission.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('dashboard')}
+                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Back to Dashboard
+                    </button>
+                  </div>
+                );
+              }
+              return null;
+            })()}
+            {(function renderAllowedTab() {
+              const reqPerms = TAB_PERMISSIONS[activeTab];
+              const isAllowed =
+                !reqPerms ||
+                reqPerms.length === 0 ||
+                (reqPerms.includes('__OWNER_ONLY__') ? isOwnerOrAdmin : hasAnyPermission(reqPerms));
+              if (!isAllowed) return null;
+              return (
+                <>
             {activeTab === 'dashboard' && (
               <DashboardPage
                 onNavigate={setActiveTab}
@@ -300,6 +353,9 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
             {activeTab === 'audit-logs' && <AuditLogsSettingsPage />}
 
             {activeTab === 'notifications' && <NotificationsPage />}
+                </>
+              );
+            })()}
           </div>
         </main>
       </div>

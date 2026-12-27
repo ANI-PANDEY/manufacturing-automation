@@ -26,7 +26,9 @@ const ROLE_PRESETS = {
     can_edit_bill: true,
     can_delete_bill: true,
     can_edit_stock: true,
+    can_receive_payment: true,
     can_view_reports: true,
+    can_manage_shipments: true,
     can_manage_staff: true,
     can_manage_billing: true,
   },
@@ -35,7 +37,9 @@ const ROLE_PRESETS = {
     can_edit_bill: true,
     can_delete_bill: true,
     can_edit_stock: true,
+    can_receive_payment: true,
     can_view_reports: true,
+    can_manage_shipments: true,
     can_manage_staff: true,
     can_manage_billing: true,
   },
@@ -44,7 +48,42 @@ const ROLE_PRESETS = {
     can_edit_bill: true,
     can_delete_bill: false,
     can_edit_stock: true,
+    can_receive_payment: true,
     can_view_reports: true,
+    can_manage_shipments: true,
+    can_manage_staff: false,
+    can_manage_billing: false,
+  },
+  cashier: {
+    can_create_bill: false,
+    can_edit_bill: false,
+    can_delete_bill: false,
+    can_edit_stock: false,
+    can_receive_payment: true,
+    can_view_reports: true,
+    can_manage_shipments: false,
+    can_manage_staff: false,
+    can_manage_billing: false,
+  },
+  dispatcher: {
+    can_create_bill: true,
+    can_edit_bill: true,
+    can_delete_bill: false,
+    can_edit_stock: false,
+    can_receive_payment: false,
+    can_view_reports: false,
+    can_manage_shipments: true,
+    can_manage_staff: false,
+    can_manage_billing: false,
+  },
+  warehouse: {
+    can_create_bill: false,
+    can_edit_bill: false,
+    can_delete_bill: false,
+    can_edit_stock: true,
+    can_receive_payment: false,
+    can_view_reports: false,
+    can_manage_shipments: true,
     can_manage_staff: false,
     can_manage_billing: false,
   },
@@ -53,7 +92,9 @@ const ROLE_PRESETS = {
     can_edit_bill: false,
     can_delete_bill: false,
     can_edit_stock: true,
+    can_receive_payment: false,
     can_view_reports: false,
+    can_manage_shipments: false,
     can_manage_staff: false,
     can_manage_billing: false,
   },
@@ -137,7 +178,7 @@ exports.getMembers = async (req, res) => {
 exports.addMember = async (req, res) => {
   try {
     const orgId = await resolveOrgId(req);
-    const { full_name, email = '', phone = '', password = '', role = 'staff', custom_permissions, quick_pin } = req.body;
+    const { full_name, email = '', phone = '', password = '', role = 'staff', designation = '', custom_permissions, quick_pin } = req.body;
     if (!full_name || !full_name.trim()) {
       return res.status(400).json({ success: false, message: 'Staff full name is required.' });
     }
@@ -209,6 +250,7 @@ exports.addMember = async (req, res) => {
           email: cleanEmail,
           phone: phone.trim(),
           role,
+          designation: String(designation || '').trim(),
           custom_permissions: perms,
           quick_pin_hash: quick_pin ? hashPin(quick_pin) : '',
           is_active: true,
@@ -254,6 +296,7 @@ exports.addMember = async (req, res) => {
         email: cleanEmail,
         phone: phone.trim(),
         role,
+        designation: String(designation || '').trim(),
         custom_permissions: perms,
         quick_pin_hash: quick_pin ? hashPin(quick_pin) : '',
         is_active: true,
@@ -293,7 +336,7 @@ exports.updateMember = async (req, res) => {
   try {
     const orgId = req.tenantId;
     const { id } = req.params;
-    const { role, custom_permissions, is_active, quick_pin, full_name, phone } = req.body;
+    const { role, designation, custom_permissions, is_active, quick_pin, full_name, phone } = req.body;
 
     let oldData = null;
     let updated = null;
@@ -306,6 +349,7 @@ exports.updateMember = async (req, res) => {
       if (full_name !== undefined) existing.full_name = full_name;
       if (phone !== undefined) existing.phone = phone;
       if (role !== undefined) existing.role = role;
+      if (designation !== undefined) existing.designation = String(designation || '').trim();
       if (custom_permissions !== undefined) existing.custom_permissions = custom_permissions;
       if (is_active !== undefined) existing.is_active = is_active;
       if (quick_pin && /^\d{4}$/.test(String(quick_pin))) existing.quick_pin_hash = hashPin(quick_pin);
@@ -322,6 +366,7 @@ exports.updateMember = async (req, res) => {
         ...(full_name !== undefined ? { full_name } : {}),
         ...(phone !== undefined ? { phone } : {}),
         ...(role !== undefined ? { role } : {}),
+        ...(designation !== undefined ? { designation: String(designation || '').trim() } : {}),
         ...(custom_permissions !== undefined ? { custom_permissions } : {}),
         ...(is_active !== undefined ? { is_active } : {}),
         ...(quick_pin && /^\d{4}$/.test(String(quick_pin)) ? { quick_pin_hash: hashPin(quick_pin) } : {}),

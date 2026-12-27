@@ -34,6 +34,7 @@ import {
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { useIndustry } from '../context/IndustryContext';
+import { usePermissions } from '../hooks/usePermissions';
 import NotificationBell from './NotificationBell';
 
 const Navbar = ({
@@ -56,6 +57,7 @@ const Navbar = ({
   const { lang, setLang, t } = useLanguage();
   const { user, logout } = useAuth();
   const { activePreset } = useIndustry();
+  const { hasAnyPermission, isOwnerOrAdmin } = usePermissions();
 
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
@@ -471,17 +473,19 @@ const Navbar = ({
                   Navigation
                 </p>
                 {[
-                  { id: 'dashboard', label: t('overviewDashboard'), icon: LayoutDashboard, color: 'text-sky-500' },
-                  { id: 'ledger', label: t('partyLedger'), icon: BookOpen, color: 'text-amber-500' },
-                  { id: 'parties', label: t('partyDirectory'), icon: Users, color: 'text-indigo-500' },
-                  { id: 'orders', label: t('dispatchInvoices'), icon: ShoppingBag, color: 'text-blue-500' },
-                  { id: 'inventory', label: t('inventoryStock'), icon: Boxes, color: 'text-purple-500' },
-                  { id: 'warehouses', label: t('warehousesStock'), icon: Warehouse, color: 'text-emerald-500' },
-                  { id: 'shipments', label: t('purchaseShipments'), icon: Truck, color: 'text-cyan-500' },
-                  { id: 'damaged', label: t('damagedProducts'), icon: AlertOctagon, color: 'text-rose-500' },
-                  { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, color: 'text-amber-500' },
-                  { id: 'migration', label: t('oldDataMigration'), icon: Database, color: 'text-emerald-500' },
-                ].map((item) => {
+                  { id: 'dashboard', label: t('overviewDashboard'), icon: LayoutDashboard, color: 'text-sky-500', perms: [] },
+                  { id: 'ledger', label: t('partyLedger'), icon: BookOpen, color: 'text-amber-500', perms: ['can_receive_payment', 'can_view_reports'] },
+                  { id: 'parties', label: t('partyDirectory'), icon: Users, color: 'text-indigo-500', perms: ['can_create_bill', 'can_receive_payment', 'can_view_reports'] },
+                  { id: 'orders', label: t('dispatchInvoices'), icon: ShoppingBag, color: 'text-blue-500', perms: ['can_create_bill', 'can_edit_bill', 'can_delete_bill'] },
+                  { id: 'inventory', label: t('inventoryStock'), icon: Boxes, color: 'text-purple-500', perms: ['can_edit_stock'] },
+                  { id: 'warehouses', label: t('warehousesStock'), icon: Warehouse, color: 'text-emerald-500', perms: ['can_edit_stock'] },
+                  { id: 'shipments', label: t('purchaseShipments'), icon: Truck, color: 'text-cyan-500', perms: ['can_manage_shipments', 'can_edit_stock'] },
+                  { id: 'damaged', label: t('damagedProducts'), icon: AlertOctagon, color: 'text-rose-500', perms: ['can_manage_shipments', 'can_edit_stock'] },
+                  { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, color: 'text-amber-500', ownerOnly: true },
+                  { id: 'migration', label: t('oldDataMigration'), icon: Database, color: 'text-emerald-500', perms: ['can_edit_stock', 'can_view_reports'] },
+                ]
+                  .filter((item) => (item.ownerOnly ? isOwnerOrAdmin : hasAnyPermission(item.perms)))
+                  .map((item) => {
                   const ItemIcon = item.icon;
                   const isActive = activeTab === item.id;
                   return (

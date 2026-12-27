@@ -31,15 +31,22 @@ const orgMemberSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ['owner', 'admin', 'manager', 'staff'],
+      enum: ['owner', 'admin', 'manager', 'cashier', 'dispatcher', 'warehouse', 'staff'],
       default: 'staff',
+    },
+    designation: {
+      type: String,
+      trim: true,
+      default: '',
     },
     custom_permissions: {
       can_create_bill: { type: Boolean, default: true },
       can_edit_bill: { type: Boolean, default: false },
       can_delete_bill: { type: Boolean, default: false },
       can_edit_stock: { type: Boolean, default: true },
+      can_receive_payment: { type: Boolean, default: false },
       can_view_reports: { type: Boolean, default: false },
+      can_manage_shipments: { type: Boolean, default: false },
       can_manage_staff: { type: Boolean, default: false },
       can_manage_billing: { type: Boolean, default: false },
     },

@@ -19,6 +19,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import { usePermissions } from '../hooks/usePermissions';
 
 const MobileBottomNav = ({
   activeTab,
@@ -29,6 +30,7 @@ const MobileBottomNav = ({
   pendingApprovalsCount = 0,
 }) => {
   const { t } = useLanguage();
+  const { hasAnyPermission, isOwnerOrAdmin } = usePermissions();
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
@@ -185,13 +187,15 @@ const MobileBottomNav = ({
               </button>
             </div>
             {[
-              { id: 'parties', label: t('partyDirectory'), icon: Users, color: 'text-indigo-500' },
-              { id: 'warehouses', label: t('warehousesStock'), icon: Warehouse, color: 'text-emerald-500' },
-              { id: 'shipments', label: t('purchaseShipments'), icon: Truck, color: 'text-cyan-500' },
-              { id: 'damaged', label: t('damagedProducts'), icon: AlertOctagon, color: 'text-rose-500' },
-              { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, color: 'text-amber-500' },
-              { id: 'migration', label: t('oldDataMigration'), icon: Database, color: 'text-emerald-500' },
-            ].map((mod) => {
+              { id: 'parties', label: t('partyDirectory'), icon: Users, color: 'text-indigo-500', perms: ['can_create_bill', 'can_receive_payment', 'can_view_reports'] },
+              { id: 'warehouses', label: t('warehousesStock'), icon: Warehouse, color: 'text-emerald-500', perms: ['can_edit_stock'] },
+              { id: 'shipments', label: t('purchaseShipments'), icon: Truck, color: 'text-cyan-500', perms: ['can_manage_shipments', 'can_edit_stock'] },
+              { id: 'damaged', label: t('damagedProducts'), icon: AlertOctagon, color: 'text-rose-500', perms: ['can_manage_shipments', 'can_edit_stock'] },
+              { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, color: 'text-amber-500', ownerOnly: true },
+              { id: 'migration', label: t('oldDataMigration'), icon: Database, color: 'text-emerald-500', perms: ['can_edit_stock', 'can_view_reports'] },
+            ]
+              .filter((mod) => (mod.ownerOnly ? isOwnerOrAdmin : hasAnyPermission(mod.perms)))
+              .map((mod) => {
               const ModIcon = mod.icon;
               const isActive = activeTab === mod.id;
               return (

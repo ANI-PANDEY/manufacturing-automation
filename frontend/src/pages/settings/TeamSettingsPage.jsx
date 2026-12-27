@@ -10,17 +10,21 @@ import {
   Save,
   Eye,
   EyeOff,
+  UserPlus,
+  RotateCcw,
 } from 'lucide-react';
 import { orgService } from '../../services/api';
 import { useToast } from '../../components/ToastProvider';
-import { PermissionGate } from '../../hooks/usePermissions';
+import { PermissionGate, usePermissions } from '../../hooks/usePermissions';
 
 const PERM_LABELS = [
   { key: 'can_create_bill', label: 'Create Dispatch Bills' },
-  { key: 'can_edit_bill', label: 'Edit Bills' },
-  { key: 'can_delete_bill', label: 'Delete Bills' },
-  { key: 'can_edit_stock', label: 'Edit Inventory Stock' },
-  { key: 'can_view_reports', label: 'View Financial Reports' },
+  { key: 'can_edit_bill', label: 'Edit Dispatch Bills' },
+  { key: 'can_delete_bill', label: 'Delete Dispatch Bills' },
+  { key: 'can_receive_payment', label: 'Receive Payments & Party Ledger' },
+  { key: 'can_edit_stock', label: 'Inventory & Warehouse Stock' },
+  { key: 'can_manage_shipments', label: 'Purchase Shipments & Damaged' },
+  { key: 'can_view_reports', label: 'View Parties & Financial Reports' },
   { key: 'can_manage_staff', label: 'Manage Team & Staff' },
   { key: 'can_manage_billing', label: 'Manage Plan & Billing' },
 ];
@@ -30,7 +34,9 @@ const ROLE_PRESETS = {
     can_create_bill: true,
     can_edit_bill: true,
     can_delete_bill: true,
+    can_receive_payment: true,
     can_edit_stock: true,
+    can_manage_shipments: true,
     can_view_reports: true,
     can_manage_staff: true,
     can_manage_billing: true,
@@ -39,8 +45,43 @@ const ROLE_PRESETS = {
     can_create_bill: true,
     can_edit_bill: true,
     can_delete_bill: false,
+    can_receive_payment: true,
     can_edit_stock: true,
+    can_manage_shipments: true,
     can_view_reports: true,
+    can_manage_staff: false,
+    can_manage_billing: false,
+  },
+  cashier: {
+    can_create_bill: false,
+    can_edit_bill: false,
+    can_delete_bill: false,
+    can_receive_payment: true,
+    can_edit_stock: false,
+    can_manage_shipments: false,
+    can_view_reports: true,
+    can_manage_staff: false,
+    can_manage_billing: false,
+  },
+  dispatcher: {
+    can_create_bill: true,
+    can_edit_bill: true,
+    can_delete_bill: false,
+    can_receive_payment: false,
+    can_edit_stock: false,
+    can_manage_shipments: true,
+    can_view_reports: false,
+    can_manage_staff: false,
+    can_manage_billing: false,
+  },
+  warehouse: {
+    can_create_bill: false,
+    can_edit_bill: false,
+    can_delete_bill: false,
+    can_receive_payment: false,
+    can_edit_stock: true,
+    can_manage_shipments: true,
+    can_view_reports: false,
     can_manage_staff: false,
     can_manage_billing: false,
   },
@@ -48,7 +89,9 @@ const ROLE_PRESETS = {
     can_create_bill: true,
     can_edit_bill: false,
     can_delete_bill: false,
+    can_receive_payment: false,
     can_edit_stock: true,
+    can_manage_shipments: false,
     can_view_reports: false,
     can_manage_staff: false,
     can_manage_billing: false,
@@ -57,6 +100,7 @@ const ROLE_PRESETS = {
 
 const TeamSettingsPage = ({ onOpenPinModal }) => {
   const { showToast } = useToast();
+  const { activeStaff, switchToStaff, hasPermission } = usePermissions();
   const [members, setMembers] = useState([]);
   const [seatLimit, setSeatLimit] = useState(5);
   const [seatsUsed, setSeatsUsed] = useState(1);
@@ -73,6 +117,7 @@ const TeamSettingsPage = ({ onOpenPinModal }) => {
     phone: '',
     password: '',
     role: 'staff',
+    designation: '',
     quick_pin: '',
     custom_permissions: { ...ROLE_PRESETS.staff },
   });
@@ -107,6 +152,7 @@ const TeamSettingsPage = ({ onOpenPinModal }) => {
       phone: '',
       password: '',
       role: 'staff',
+      designation: '',
       quick_pin: '',
       custom_permissions: { ...ROLE_PRESETS.staff },
     });
@@ -122,6 +168,7 @@ const TeamSettingsPage = ({ onOpenPinModal }) => {
       phone: m.phone || '',
       password: '',
       role: m.role,
+      designation: m.designation || '',
       quick_pin: '',
       custom_permissions: { ...ROLE_PRESETS.staff, ...(m.custom_permissions || {}) },
     });
@@ -146,6 +193,7 @@ const TeamSettingsPage = ({ onOpenPinModal }) => {
           full_name: form.full_name,
           phone: form.phone,
           role: form.role,
+          designation: form.designation,
           custom_permissions: form.custom_permissions,
           ...(form.quick_pin ? { quick_pin: form.quick_pin } : {}),
         };
@@ -222,13 +270,39 @@ const TeamSettingsPage = ({ onOpenPinModal }) => {
             <button
               type="button"
               onClick={openAddModal}
-              className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 justify-center px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition cursor-pointer"
             >
+              <UserPlus className="w-4 h-4" />
               <span>Add Staff Member</span>
             </button>
           </PermissionGate>
         </div>
       </div>
+
+      {/* Staff PIN Shift Notice */}
+      {activeStaff && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-black text-amber-700 dark:text-amber-300">
+              Currently in Staff Shift View: {activeStaff.full_name} ({String(activeStaff.role || 'STAFF').toUpperCase()})
+            </p>
+            <p className="text-[11px] text-amber-700/80 dark:text-amber-400/80">
+              Staff accounts only see permitted modules. Switch back to Owner to add or edit staff members.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              switchToStaff(null);
+              showToast('Switched back to Organization Owner session', 'info');
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer shrink-0"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Switch Back to Owner</span>
+          </button>
+        </div>
+      )}
 
       {/* Seat Limit Meter */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
@@ -292,9 +366,16 @@ const TeamSettingsPage = ({ onOpenPinModal }) => {
                       </p>
                     </td>
                     <td className="py-3 px-4">
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
-                        {m.role}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
+                          {m.role}
+                        </span>
+                        {m.designation && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            {m.designation}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-4 font-mono text-[11px]">
                       {m.has_pin ? (
@@ -321,7 +402,7 @@ const TeamSettingsPage = ({ onOpenPinModal }) => {
                       </button>
                     </td>
                     <td className="py-3 px-4 text-right">
-                      {m.role !== 'owner' && (
+                      {m.role !== 'owner' && hasPermission('can_manage_staff') && (
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
@@ -437,15 +518,28 @@ const TeamSettingsPage = ({ onOpenPinModal }) => {
                 )}
 
                 <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">Designation</label>
+                  <input
+                    value={form.designation}
+                    onChange={(e) => setForm({ ...form, designation: e.target.value })}
+                    placeholder="e.g. Accountant, Dispatch Lead, Store Keeper"
+                    className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                  />
+                </div>
+
+                <div>
                   <label className="block text-[11px] font-bold text-slate-500 mb-1">Role Preset</label>
                   <select
                     value={form.role}
                     onChange={(e) => handleRoleChange(e.target.value)}
                     className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold"
                   >
-                    <option value="admin">Admin</option>
+                    <option value="admin">Admin (Full Access)</option>
                     <option value="manager">Manager</option>
-                    <option value="staff">Staff</option>
+                    <option value="cashier">Cashier / Accounts</option>
+                    <option value="dispatcher">Dispatcher</option>
+                    <option value="warehouse">Warehouse / Stock Keeper</option>
+                    <option value="staff">General Staff</option>
                   </select>
                 </div>
                 <div>

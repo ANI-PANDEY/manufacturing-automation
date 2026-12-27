@@ -6,7 +6,9 @@ const DEFAULT_OWNER_PERMISSIONS = {
   can_edit_bill: true,
   can_delete_bill: true,
   can_edit_stock: true,
+  can_receive_payment: true,
   can_view_reports: true,
+  can_manage_shipments: true,
   can_manage_staff: true,
   can_manage_billing: true,
 };
@@ -16,7 +18,9 @@ const DEFAULT_STAFF_PERMISSIONS = {
   can_edit_bill: false,
   can_delete_bill: false,
   can_edit_stock: true,
+  can_receive_payment: false,
   can_view_reports: false,
+  can_manage_shipments: false,
   can_manage_staff: false,
   can_manage_billing: false,
 };
@@ -75,6 +79,15 @@ export const usePermissions = () => {
     [isOwnerOrAdmin, permissions]
   );
 
+  const hasAnyPermission = useCallback(
+    (perms = []) => {
+      if (!perms || perms.length === 0) return true;
+      if (isOwnerOrAdmin) return true;
+      return perms.some((p) => Boolean(permissions[p]));
+    },
+    [isOwnerOrAdmin, permissions]
+  );
+
   return {
     activeStaff,
     activeRole: activeStaff ? activeStaff.role : user?.role || 'tenant_admin',
@@ -82,6 +95,7 @@ export const usePermissions = () => {
     permissions,
     isOwnerOrAdmin,
     hasPermission,
+    hasAnyPermission,
     switchToStaff,
   };
 };
