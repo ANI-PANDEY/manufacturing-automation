@@ -100,7 +100,7 @@ exports.updateApprovalSettings = async (req, res) => {
       message: 'Approval thresholds updated.',
       settings: {
         require_approval_for_all_payments: Boolean(tenant.require_approval_for_all_payments),
-        payment_approval_threshold: Number(tenant.payment_approval_threshold ?? 50000),
+        payment_approval_threshold: Number(tenant.payment_approval_threshold ?? 0),
         large_dispatch_threshold: Number(tenant.large_dispatch_threshold ?? 100000),
         large_dispatch_qty_threshold: Number(tenant.large_dispatch_qty_threshold ?? 500),
       },
