@@ -774,7 +774,7 @@ const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Add Opening Stock to Branch / Godown
+                  Add Opening Stock to Branch / Warehouse
                 </label>
                 <select
                   value={selectedWarehouseId}

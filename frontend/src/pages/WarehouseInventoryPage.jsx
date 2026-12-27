@@ -133,7 +133,7 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
       });
       const res = await operationsService.saveInventoryMatrix(updates);
       if (res.data?.success) {
-        showNotice('success', 'Godown stock levels saved & synced!');
+        showNotice('success', 'Warehouse stock levels saved & synced!');
         await loadData();
       }
     } catch (err) {
@@ -162,8 +162,8 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
     });
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Godown Inventory');
-    XLSX.writeFile(wb, `Sahajo_Multi_Godown_Inventory_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, ws, 'Warehouse Inventory');
+    XLSX.writeFile(wb, `Sahajo_Multi_Warehouse_Inventory_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
   const handleCreateWarehouse = async (e) => {
@@ -173,7 +173,7 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
       if (res.data?.success) {
         setWhForm({ name: '', code: '', city: '', address: '' });
         setShowAddWh(false);
-        showNotice('success', `Branch / Godown "${res.data.warehouse.name}" added.`);
+        showNotice('success', `Branch / Warehouse "${res.data.warehouse.name}" added.`);
         await loadData();
       }
     } catch (err) {
@@ -209,7 +209,7 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
       if (res.data?.success) {
         setShowTransferModal(false);
         setTransferForm({ itemKey: '', fromWarehouseId: '', toWarehouseId: '', quantity: '', notes: '' });
-        showNotice('success', 'Stock transferred between godowns successfully!');
+        showNotice('success', 'Stock transferred between warehouses successfully!');
         await loadData();
       }
     } catch (err) {
@@ -238,10 +238,10 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
         <div>
           <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
             <Warehouse className="w-6 h-6 text-emerald-500" />
-            <span>Multi-Godown / Branch Inventory</span>
+            <span>Multi-Warehouse / Branch Inventory</span>
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Track exact stock across every godown & factory branch, update quantities inline, and transfer stock between branches.
+            Track exact stock across every warehouse &amp; factory branch, update quantities inline, and transfer stock between branches.
           </p>
         </div>
 
@@ -252,7 +252,7 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Add Godown / Branch</span>
+            <span>Add Warehouse / Branch</span>
           </button>
 
           <button
@@ -287,9 +287,9 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
       {/* Sub-navigation Tabs */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
         {[
-          { id: 'matrix', label: `Godown Stock Matrix (${items.length})`, icon: Boxes },
+          { id: 'matrix', label: `Warehouse Stock Matrix (${items.length})`, icon: Boxes },
           { id: 'transfers', label: `Inventory Transfers (${transfers.length})`, icon: ArrowLeftRight },
-          { id: 'warehouses', label: `Branches / Godowns (${warehouses.length})`, icon: MapPin },
+          { id: 'warehouses', label: `Branches / Warehouses (${warehouses.length})`, icon: MapPin },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeSubTab === tab.id;
@@ -321,7 +321,7 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
                 onChange={(e) => setWarehouseFilter(e.target.value)}
                 className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold"
               >
-                <option value="ALL">All Godowns ({warehouses.length})</option>
+                <option value="ALL">All Warehouses ({warehouses.length})</option>
                 {warehouses.map((w) => (
                   <option key={w._id} value={w._id}>
                     {w.name}
@@ -388,7 +388,7 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
                 {loading ? (
                   <tr>
                     <td colSpan={4 + displayedWarehouses.length} className="py-10 text-center text-slate-400">
-                      Loading multi-godown inventory...
+                      Loading multi-warehouse inventory...
                     </td>
                   </tr>
                 ) : filteredItems.length === 0 ? (
@@ -453,8 +453,8 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
                 <tr className="bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-black uppercase text-slate-500">
                   <th className="py-3 px-4">Date</th>
                   <th className="py-3 px-4">Item</th>
-                  <th className="py-3 px-4">From Godown</th>
-                  <th className="py-3 px-4">To Godown</th>
+                  <th className="py-3 px-4">From Warehouse</th>
+                  <th className="py-3 px-4">To Warehouse</th>
                   <th className="py-3 px-4 text-right">Qty</th>
                   <th className="py-3 px-4">Notes</th>
                 </tr>
@@ -463,7 +463,7 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
                 {transfers.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-10 text-center text-slate-400">
-                      No inter-godown transfers recorded yet.
+                      No inter-warehouse transfers recorded yet.
                     </td>
                   </tr>
                 ) : (
@@ -508,7 +508,7 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
                       type="button"
                       onClick={() => handleDeleteWarehouse(w)}
                       className="p-1 rounded-lg text-slate-400 hover:text-rose-500 cursor-pointer"
-                      title="Remove Godown"
+                      title="Remove Warehouse"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -530,19 +530,19 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
           <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <h3 className="text-sm font-black text-slate-900 dark:text-white">Add Godown / Factory Branch</h3>
+              <h3 className="text-sm font-black text-slate-900 dark:text-white">Add Warehouse / Factory Branch</h3>
               <button onClick={() => setShowAddWh(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleCreateWarehouse} className="p-5 space-y-3 text-xs">
               <div>
-                <label className="block font-bold mb-1">Godown / Branch Name *</label>
+                <label className="block font-bold mb-1">Warehouse / Branch Name *</label>
                 <input
                   required
                   value={whForm.name}
                   onChange={(e) => setWhForm({ ...whForm, name: e.target.value })}
-                  placeholder="e.g. Pune Godown, Unit 2"
+                  placeholder="e.g. Pune Warehouse, Unit 2"
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
                 />
               </div>
@@ -580,7 +580,7 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
                   Cancel
                 </button>
                 <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-600 text-white font-black cursor-pointer">
-                  Create Godown
+                  Create Warehouse
                 </button>
               </div>
             </form>
@@ -593,7 +593,7 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
           <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <h3 className="text-sm font-black text-slate-900 dark:text-white">Transfer Stock Between Godowns</h3>
+              <h3 className="text-sm font-black text-slate-900 dark:text-white">Transfer Stock Between Warehouses</h3>
               <button onClick={() => setShowTransferModal(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
@@ -616,7 +616,7 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold mb-1">From Godown *</label>
+                  <label className="block font-bold mb-1">From Warehouse *</label>
                   <select
                     required
                     value={transferForm.fromWarehouseId}
@@ -629,7 +629,7 @@ const WarehouseInventoryPage = ({ refreshTrigger }) => {
                   </select>
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">To Godown *</label>
+                  <label className="block font-bold mb-1">To Warehouse *</label>
                   <select
                     required
                     value={transferForm.toWarehouseId}

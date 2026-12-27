@@ -56,7 +56,7 @@ exports.createWarehouse = async (req, res) => {
   try {
     const { name, code = '', city = '', address = '' } = req.body;
     if (!name || !name.trim()) {
-      return res.status(400).json({ success: false, message: 'Warehouse / Godown name is required.' });
+      return res.status(400).json({ success: false, message: 'Warehouse / Branch name is required.' });
     }
     const scope = getScopeFilter(req);
     const existingCount = await Warehouse.countDocuments(scope);

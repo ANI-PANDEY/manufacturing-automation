@@ -135,7 +135,7 @@ const DamagedProductsPage = ({ refreshTrigger }) => {
             <span>Damaged Products &amp; Shrinkage</span>
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Record damaged, spoiled, or rejected stock per godown and automatically adjust available inventory.
+            Record damaged, spoiled, or rejected stock per warehouse and automatically adjust available inventory.
           </p>
         </div>
 
@@ -180,7 +180,7 @@ const DamagedProductsPage = ({ refreshTrigger }) => {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search item, godown, or reason..."
+              placeholder="Search item, warehouse, or reason..."
               className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500"
             />
           </div>
@@ -192,7 +192,7 @@ const DamagedProductsPage = ({ refreshTrigger }) => {
               <tr className="bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-black uppercase text-slate-500">
                 <th className="py-3 px-4">Date</th>
                 <th className="py-3 px-4">Item</th>
-                <th className="py-3 px-4">Godown</th>
+                <th className="py-3 px-4">Warehouse</th>
                 <th className="py-3 px-4">Damaged Qty</th>
                 <th className="py-3 px-4">Reason</th>
                 <th className="py-3 px-4 text-right">Est. Loss</th>
@@ -277,7 +277,7 @@ const DamagedProductsPage = ({ refreshTrigger }) => {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold mb-1">Godown *</label>
+                  <label className="block font-bold mb-1">Warehouse *</label>
                   <select
                     required
                     value={form.warehouseId}
@@ -335,7 +335,7 @@ const DamagedProductsPage = ({ refreshTrigger }) => {
                   checked={form.deductFromStock}
                   onChange={(e) => setForm({ ...form, deductFromStock: e.target.checked })}
                 />
-                <span>Automatically deduct quantity from this godown&apos;s stock</span>
+                <span>Automatically deduct quantity from this warehouse&apos;s stock</span>
               </label>
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-bold cursor-pointer">

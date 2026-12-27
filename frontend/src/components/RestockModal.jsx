@@ -278,10 +278,10 @@ const RestockModal = ({
             </div>
           )}
 
-          {/* Branch / Godown Selector */}
+          {/* Branch / Warehouse Selector */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Add to Branch / Godown <span className="text-rose-500">*</span>
+              Add to Branch / Warehouse <span className="text-rose-500">*</span>
             </label>
             <select
               value={warehouseId}

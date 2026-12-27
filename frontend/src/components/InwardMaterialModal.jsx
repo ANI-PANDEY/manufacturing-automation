@@ -225,7 +225,7 @@ const InwardMaterialModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Receive into Branch / Godown <span className="text-rose-500">*</span>
+              Receive into Branch / Warehouse <span className="text-rose-500">*</span>
             </label>
             <select
               value={warehouseId}

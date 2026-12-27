@@ -135,7 +135,7 @@ export const translations = {
     step4Desc: 'Record split/partial payments. Reconcile date-wise passbook ledger.',
 
     // Extended Modules & Dashboard
-    warehousesStock: 'Godown / Branch Stock',
+    warehousesStock: 'Warehouse / Branch Stock',
     purchaseShipments: 'Purchase Shipments',
     damagedProducts: 'Damaged Products',
     boxFitCalculator: 'Box Fit Calculator',

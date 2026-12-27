@@ -204,7 +204,7 @@ const PurchaseShipmentsPage = ({ refreshTrigger }) => {
             <span>Purchase Shipments</span>
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Track incoming vendor POs, courier/lorry tracking IDs, and godown receiving status.
+            Track incoming vendor POs, courier/lorry tracking IDs, and warehouse receiving status.
           </p>
         </div>
 
@@ -400,7 +400,7 @@ const PurchaseShipmentsPage = ({ refreshTrigger }) => {
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">Destination Godown</label>
+                  <label className="block font-bold mb-1">Destination Warehouse</label>
                   <select
                     value={form.warehouseId}
                     onChange={(e) => {
