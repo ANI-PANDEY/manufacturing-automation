@@ -29,7 +29,6 @@ const Sidebar = ({ activeTab, setActiveTab, isCollapsed = false, toggleSidebar }
     { id: 'warehouses', label: t('warehousesStock'), icon: Warehouse, shortcut: 'Alt+7', color: 'text-emerald-400' },
     { id: 'shipments', label: t('purchaseShipments'), icon: Truck, shortcut: 'Alt+8', color: 'text-cyan-400' },
     { id: 'damaged', label: t('damagedProducts'), icon: AlertOctagon, shortcut: 'Alt+9', color: 'text-rose-400' },
-    { id: 'box-fit', label: t('boxFitCalculator'), icon: Box, shortcut: 'Alt+0', color: 'text-teal-400' },
     { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, shortcut: 'Alt+A', color: 'text-amber-400' },
     { id: 'migration', label: t('oldDataMigration'), icon: Database, badge: 'Excel / Khata', shortcut: 'Alt+6', color: 'text-emerald-400' },
   ];

@@ -479,7 +479,6 @@ const Navbar = ({
                   { id: 'warehouses', label: t('warehousesStock'), icon: Warehouse, color: 'text-emerald-500' },
                   { id: 'shipments', label: t('purchaseShipments'), icon: Truck, color: 'text-cyan-500' },
                   { id: 'damaged', label: t('damagedProducts'), icon: AlertOctagon, color: 'text-rose-500' },
-                  { id: 'box-fit', label: t('boxFitCalculator'), icon: Box, color: 'text-teal-500' },
                   { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, color: 'text-amber-500' },
                   { id: 'migration', label: t('oldDataMigration'), icon: Database, color: 'text-emerald-500' },
                 ].map((item) => {

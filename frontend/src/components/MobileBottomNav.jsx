@@ -189,7 +189,6 @@ const MobileBottomNav = ({
               { id: 'warehouses', label: t('warehousesStock'), icon: Warehouse, color: 'text-emerald-500' },
               { id: 'shipments', label: t('purchaseShipments'), icon: Truck, color: 'text-cyan-500' },
               { id: 'damaged', label: t('damagedProducts'), icon: AlertOctagon, color: 'text-rose-500' },
-              { id: 'box-fit', label: t('boxFitCalculator'), icon: Box, color: 'text-teal-500' },
               { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, color: 'text-amber-500' },
               { id: 'migration', label: t('oldDataMigration'), icon: Database, color: 'text-emerald-500' },
             ].map((mod) => {
@@ -257,14 +256,14 @@ const MobileBottomNav = ({
               setMoreMenuOpen((prev) => !prev);
             }}
             className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all relative ${
-              moreMenuOpen || ['parties', 'warehouses', 'shipments', 'damaged', 'box-fit', 'approvals', 'migration'].includes(activeTab)
+              moreMenuOpen || ['parties', 'warehouses', 'shipments', 'damaged', 'approvals', 'migration'].includes(activeTab)
                 ? 'text-emerald-600 dark:text-emerald-400 font-black'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
             }`}
           >
             <div
               className={`relative w-8 h-7 flex items-center justify-center rounded-lg transition-all ${
-                moreMenuOpen || ['parties', 'warehouses', 'shipments', 'damaged', 'box-fit', 'approvals', 'migration'].includes(activeTab)
+                moreMenuOpen || ['parties', 'warehouses', 'shipments', 'damaged', 'approvals', 'migration'].includes(activeTab)
                   ? 'bg-emerald-500/15'
                   : 'bg-transparent'
               }`}

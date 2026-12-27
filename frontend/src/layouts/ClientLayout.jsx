@@ -11,7 +11,6 @@ import InventoryPage from '../pages/InventoryPage';
 import WarehouseInventoryPage from '../pages/WarehouseInventoryPage';
 import PurchaseShipmentsPage from '../pages/PurchaseShipmentsPage';
 import DamagedProductsPage from '../pages/DamagedProductsPage';
-import BoxFitCalculatorPage from '../pages/BoxFitCalculatorPage';
 import ApprovalsInboxPage from '../pages/ApprovalsInboxPage';
 import TeamSettingsPage from '../pages/settings/TeamSettingsPage';
 import BillingSettingsPage from '../pages/settings/BillingSettingsPage';
@@ -287,8 +286,6 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
             {activeTab === 'damaged' && (
               <DamagedProductsPage refreshTrigger={refreshTrigger} />
             )}
-
-            {activeTab === 'box-fit' && <BoxFitCalculatorPage />}
 
             {activeTab === 'approvals' && (
               <ApprovalsInboxPage onApprovalsChanged={handleTriggerRefresh} />
