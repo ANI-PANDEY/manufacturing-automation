@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, CreditCard, Calendar, FileText, CheckCircle2, AlertCircle, RefreshCw, Info, HelpCircle } from 'lucide-react';
+import { X, CreditCard, Calendar, FileText, CheckCircle2, AlertCircle, RefreshCw, Info, HelpCircle, Upload, Camera, Image as ImageIcon, Trash2 } from 'lucide-react';
 import { paymentService, transactionService, orderService, partyService, approvalService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
 import { useLanguage } from '../context/LanguageContext';
@@ -33,11 +33,16 @@ const ReceivePaymentModal = ({ isOpen, onClose, parties = [], selectedPartyId = 
 
   const [currentParty, setCurrentParty] = useState(null);
   const [openOrders, setOpenOrders] = useState([]);
+  const [proofFile, setProofFile] = useState(null);
+  const [proofPreview, setProofPreview] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (isOpen) {
+      setError('');
+      setProofFile(null);
+      setProofPreview('');
       approvalService.getSettings()
         .then((res) => {
           if (res.data?.success && res.data.settings) setThresholds(res.data.settings);
@@ -101,8 +106,37 @@ const ReceivePaymentModal = ({ isOpen, onClose, parties = [], selectedPartyId = 
       return;
     }
 
+    const needsDigitalProof = !isOwnerOrAdmin && ['UPI', 'BANK_TRANSFER', 'CHEQUE'].includes(paymentMode);
+    if (needsDigitalProof && !referenceNo.trim()) {
+      setError(`UTR / Transaction ID / Cheque Number is required for ${paymentMode} payments.`);
+      return;
+    }
+    if (needsDigitalProof && !proofFile) {
+      setError(`Please upload a payment proof screenshot / cheque photo / slip for ${paymentMode} payments.`);
+      return;
+    }
+
     try {
       setLoading(true);
+      let proofAttachmentUrl = '';
+      if (proofFile) {
+        const dataBase64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error('Failed to read selected file'));
+          reader.readAsDataURL(proofFile);
+        });
+        const uploadRes = await approvalService.uploadProof({
+          fileName: proofFile.name,
+          mimeType: proofFile.type,
+          dataBase64,
+        });
+        if (!uploadRes.data?.success) {
+          throw new Error(uploadRes.data?.message || 'Failed to upload payment proof.');
+        }
+        proofAttachmentUrl = uploadRes.data.proof_attachment_url;
+      }
+
       const payload = {
         partyId,
         date: paymentDate,
@@ -110,8 +144,10 @@ const ReceivePaymentModal = ({ isOpen, onClose, parties = [], selectedPartyId = 
         amount: Number(amountPaid),
         amountPaid: Number(amountPaid),
         paymentMode,
-        referenceId: referenceNo,
-        referenceNo,
+        referenceId: referenceNo.trim(),
+        referenceNo: referenceNo.trim(),
+        reference_number: referenceNo.trim(),
+        proof_attachment_url: proofAttachmentUrl,
         allocationType,
         targetOrderId: allocationType === 'SPECIFIC_ORDER' ? targetOrderId : undefined,
         notes,
@@ -121,6 +157,10 @@ const ReceivePaymentModal = ({ isOpen, onClose, parties = [], selectedPartyId = 
       try {
         res = await transactionService.receivePayment(payload);
       } catch (txErr) {
+        const status = txErr.response?.status;
+        if (status && status >= 400 && status < 500) {
+          throw txErr;
+        }
         console.warn('transactionService error, attempting paymentService fallback:', txErr.message);
         res = await paymentService.receive(payload);
       }
@@ -129,6 +169,8 @@ const ReceivePaymentModal = ({ isOpen, onClose, parties = [], selectedPartyId = 
         setAmountPaid('');
         setReferenceNo('');
         setNotes('');
+        setProofFile(null);
+        setProofPreview('');
         onSuccess && onSuccess(res.data);
         onClose();
       }
@@ -281,15 +323,106 @@ const ReceivePaymentModal = ({ isOpen, onClose, parties = [], selectedPartyId = 
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                 {t('refNumberLabel')}
+                {!isOwnerOrAdmin && ['UPI', 'BANK_TRANSFER', 'CHEQUE'].includes(paymentMode) && (
+                  <span className="text-rose-500 ml-1">*</span>
+                )}
               </label>
               <input
                 type="text"
                 placeholder="e.g. UTR98231019 or Cheque #000124"
                 value={referenceNo}
                 onChange={(e) => setReferenceNo(e.target.value)}
+                required={!isOwnerOrAdmin && ['UPI', 'BANK_TRANSFER', 'CHEQUE'].includes(paymentMode)}
                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition"
               />
             </div>
+          </div>
+
+          {/* Step 3B: Payment Proof Attachment (Mandatory for Staff UPI/Bank/Cheque) */}
+          <div className="space-y-2">
+            <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+              Payment Proof (UPI Screenshot / Cheque Photo / Slip)
+              {!isOwnerOrAdmin && ['UPI', 'BANK_TRANSFER', 'CHEQUE'].includes(paymentMode) ? (
+                <span className="text-rose-500 ml-1">* Required</span>
+              ) : (
+                <span className="text-slate-400 ml-1 font-normal">(Optional)</span>
+              )}
+            </label>
+
+            {!proofFile ? (
+              <label className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 hover:border-emerald-500 dark:hover:border-emerald-500 cursor-pointer transition">
+                <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
+                  <Upload className="w-5 h-5" />
+                  <Camera className="w-5 h-5" />
+                </div>
+                <div className="text-center">
+                  <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                    Upload UPI Screenshot / Cheque Photo / Slip
+                  </p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">
+                    JPG, PNG, WEBP or PDF (Max 5 MB) · Camera or Gallery supported
+                  </p>
+                </div>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(file.type)) {
+                      setError('Invalid file type. Please upload JPG, PNG, WEBP, or PDF.');
+                      return;
+                    }
+                    if (file.size > 5 * 1024 * 1024) {
+                      setError('File size exceeds 5 MB limit.');
+                      return;
+                    }
+                    setError('');
+                    setProofFile(file);
+                    if (file.type.startsWith('image/')) {
+                      setProofPreview(URL.createObjectURL(file));
+                    } else {
+                      setProofPreview('');
+                    }
+                  }}
+                />
+              </label>
+            ) : (
+              <div className="p-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  {proofPreview ? (
+                    <img
+                      src={proofPreview}
+                      alt="Payment proof preview"
+                      className="w-14 h-14 rounded-xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0">
+                      <FileText className="w-6 h-6" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{proofFile.name}</p>
+                    <p className="text-[10px] text-slate-500">
+                      {(proofFile.size / 1024).toFixed(1)} KB · Ready to upload
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProofFile(null);
+                    setProofPreview('');
+                  }}
+                  className="p-2 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                  title="Remove attachment"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Step 4: Settlement Strategy Switcher */}

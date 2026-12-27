@@ -50,6 +50,10 @@ connectDB().then(async () => {
 
 // Middleware to enforce user authentication & multi-tenant data isolation
 const { protect, verifySuperAdmin } = require('./middleware/authMiddleware');
+const { getSignedPaymentProof } = require('./controllers/approvalController');
+
+// Signed private payment proof viewer (HMAC-verified, short-lived)
+app.get('/api/approvals/proof/:id', getSignedPaymentProof);
 
 // API Routes
 app.use('/api/auth', require('./routes/authRoutes'));

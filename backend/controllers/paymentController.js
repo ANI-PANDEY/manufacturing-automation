@@ -6,6 +6,7 @@ const Party = require('../models/Party');
 const ApprovalRequest = require('../models/ApprovalRequest');
 const Notification = require('../models/Notification');
 const { isOwnerOrAdmin, getEffectiveRole, getEffectiveActorName, loadTenantThresholds } = require('../middleware/approvalMiddleware');
+const { validatePaymentProofAndDuplicateRef } = require('../utils/paymentProofUtils');
 const store = require('../utils/inMemoryStore');
 const { round2 } = require('../utils/mathUtils');
 const { generatePartyLedger } = require('../utils/ledgerEngine');
@@ -43,13 +44,15 @@ const receivePayment = async (req, res) => {
       referenceId,
       allocationType = 'FIFO',
       targetOrderId,
+      proof_attachment_url,
       notes,
     } = req.body;
 
     const rawAmt = amountPaid !== undefined ? amountPaid : amount;
     const parsedAmountPaid = round2(Number(rawAmt));
     const finalPaymentDate = paymentDate || date;
-    const finalReferenceNo = referenceNo || referenceId;
+    const finalReferenceNo = referenceNo || referenceId || req.body.reference_number;
+    const finalPaymentMode = paymentMode || req.body.payment_mode || 'BANK_TRANSFER';
 
     if (!partyId || !parsedAmountPaid || parsedAmountPaid <= 0) {
       if (session) {
@@ -89,6 +92,23 @@ const receivePayment = async (req, res) => {
       actorName: getEffectiveActorName(req.user, req),
       thresholds: await loadTenantThresholds(req.tenantId),
     };
+
+    const proofCheck = await validatePaymentProofAndDuplicateRef({
+      isOwnerOrAdmin: approvalCtx.isOwnerOrAdmin,
+      paymentMode: finalPaymentMode,
+      referenceNo: finalReferenceNo,
+      proofAttachmentUrl: proof_attachment_url,
+      userFilter,
+      session,
+    });
+    if (!proofCheck.ok) {
+      if (session) {
+        await session.abortTransaction();
+        session.endSession();
+      }
+      return res.status(proofCheck.status).json({ success: false, message: proofCheck.message });
+    }
+
     const needsApproval =
       !approvalCtx.isOwnerOrAdmin &&
       (approvalCtx.thresholds.require_approval_for_all_payments ||
@@ -103,8 +123,9 @@ const receivePayment = async (req, res) => {
         paymentDate: parsedPaymentDate,
         entryDate: new Date(),
         amountPaid: parsedAmountPaid,
-        paymentMode: paymentMode || 'BANK_TRANSFER',
-        referenceNo: finalReferenceNo || '',
+        paymentMode: finalPaymentMode,
+        referenceNo: proofCheck.cleanRef,
+        proof_attachment_url: proofCheck.cleanProof,
         allocationType,
         pendingTargetOrderId: targetOrderId || null,
         allocations: [],
@@ -128,12 +149,15 @@ const receivePayment = async (req, res) => {
               requested_by_name: approvalCtx.actorName || req.user?.name || req.user?.email || 'Staff',
               requested_by_role: approvalCtx.effectiveRole,
               amount_or_value: parsedAmountPaid,
-              summary: `${party.name} · ₹${parsedAmountPaid.toLocaleString('en-IN')} (${paymentMode || 'BANK_TRANSFER'})`,
+              summary: `${party.name} · ₹${parsedAmountPaid.toLocaleString('en-IN')} (${finalPaymentMode})`,
               payload: {
                 receiptNumber,
                 partyName: party.name,
                 amountPaid: parsedAmountPaid,
-                paymentMode: paymentMode || 'BANK_TRANSFER',
+                paymentMode: finalPaymentMode,
+                payment_mode: finalPaymentMode,
+                reference_number: proofCheck.cleanRef,
+                proof_attachment_url: proofCheck.cleanProof,
                 notes: notes || '',
               },
               status: 'PENDING',
@@ -281,8 +305,9 @@ const receivePayment = async (req, res) => {
       paymentDate: parsedPaymentDate,
       entryDate: new Date(),
       amountPaid: parsedAmountPaid,
-      paymentMode: paymentMode || 'BANK_TRANSFER',
-      referenceNo: finalReferenceNo || '',
+      paymentMode: finalPaymentMode,
+      referenceNo: proofCheck.cleanRef,
+      proof_attachment_url: proofCheck.cleanProof,
       allocationType,
       allocations,
       approvalStatus: 'COMPLETED',

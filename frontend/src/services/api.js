@@ -13,6 +13,7 @@ const getApiBaseUrl = () => {
 };
 
 const API_BASE_URL = getApiBaseUrl();
+export const API_ORIGIN = API_BASE_URL.replace(/\/api$/, '');
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -180,6 +181,7 @@ export const approvalService = {
   getAll: (params) => api.get('/approvals', { params }),
   approve: (id) => api.post(`/approvals/${id}/approve`),
   reject: (id, rejection_reason) => api.post(`/approvals/${id}/reject`, { rejection_reason }),
+  uploadProof: (data) => api.post('/approvals/upload-proof', data),
   getSettings: () => api.get('/approvals/settings'),
   updateSettings: (data) => api.put('/approvals/settings', data),
 };

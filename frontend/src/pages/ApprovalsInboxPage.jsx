@@ -10,8 +10,12 @@ import {
   AlertCircle,
   X,
   RefreshCw,
+  ZoomIn,
+  ZoomOut,
+  FileText,
+  ExternalLink,
 } from 'lucide-react';
-import { approvalService } from '../services/api';
+import { approvalService, API_ORIGIN } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
 import { useAuth } from '../context/AuthContext';
 import { usePermissions } from '../hooks/usePermissions';
@@ -37,6 +41,10 @@ const ApprovalsInboxPage = ({ onApprovalsChanged }) => {
   // Reject Modal
   const [rejectTarget, setRejectTarget] = useState(null);
   const [rejectionReason, setRejectionReason] = useState('');
+
+  // Proof Zoom Inspector Modal
+  const [proofModal, setProofModal] = useState(null);
+  const [zoomScale, setZoomScale] = useState(1);
 
   // Threshold Settings
   const [showSettings, setShowSettings] = useState(false);
@@ -364,6 +372,48 @@ const ApprovalsInboxPage = ({ onApprovalsChanged }) => {
                     Value: <strong className="text-slate-900 dark:text-white">{formatCurrency(reqItem.amount_or_value || 0)}</strong>
                   </p>
 
+                  {reqItem.entity_type === 'PAYMENT' && (reqItem.payload?.payment_mode || reqItem.payload?.reference_number || reqItem.payload?.signed_proof_url) && (
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      {reqItem.payload?.payment_mode && (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
+                          Mode: {reqItem.payload.payment_mode}
+                        </span>
+                      )}
+                      {reqItem.payload?.reference_number && (
+                        <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20">
+                          UTR / Ref: {reqItem.payload.reference_number}
+                        </span>
+                      )}
+                      {reqItem.payload?.signed_proof_url && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setZoomScale(1);
+                            setProofModal({
+                              url: `${API_ORIGIN}${reqItem.payload.signed_proof_url}`,
+                              title: reqItem.summary,
+                              ref: reqItem.payload.reference_number,
+                              mode: reqItem.payload.payment_mode || reqItem.payload.paymentMode,
+                            });
+                          }}
+                          className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold transition cursor-pointer"
+                          title="Click to inspect full-screen payment proof"
+                        >
+                          <img
+                            src={`${API_ORIGIN}${reqItem.payload.signed_proof_url}`}
+                            alt="Proof"
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                            }}
+                            className="w-6 h-6 rounded object-cover border border-emerald-500/40"
+                          />
+                          <ZoomIn className="w-3.5 h-3.5" />
+                          <span>Inspect Payment Proof</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {upperStatus === 'REJECTED' && reqItem.rejection_reason && (
                     <p className="text-xs text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-1.5 mt-1">
                       <strong>Rejection Reason:</strong> {reqItem.rejection_reason}
@@ -402,6 +452,77 @@ const ApprovalsInboxPage = ({ onApprovalsChanged }) => {
           })
         )}
       </div>
+
+      {/* Full-Screen Payment Proof Inspector Modal */}
+      {proofModal && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col bg-slate-950/90 backdrop-blur-md p-4"
+          onClick={() => setProofModal(null)}
+        >
+          <div
+            className="flex items-center justify-between gap-3 bg-slate-900/90 border border-slate-800 rounded-2xl px-4 py-3 mb-3 text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="min-w-0">
+              <p className="text-sm font-black truncate">{proofModal.title}</p>
+              <p className="text-[11px] text-slate-400">
+                {proofModal.mode ? `Mode: ${proofModal.mode}` : ''}{' '}
+                {proofModal.ref ? `· UTR / Ref: ${proofModal.ref}` : ''}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setZoomScale((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                title="Zoom Out"
+              >
+                <ZoomOut className="w-4 h-4" />
+              </button>
+              <span className="text-xs font-mono font-bold px-2">{Math.round(zoomScale * 100)}%</span>
+              <button
+                type="button"
+                onClick={() => setZoomScale((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
+                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                title="Zoom In"
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
+              <a
+                href={proofModal.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200"
+                title="Open in New Tab"
+              >
+                <ExternalLink className="w-4 h-4" />
+              </a>
+              <button
+                type="button"
+                onClick={() => setProofModal(null)}
+                className="p-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="flex-1 overflow-auto flex items-center justify-center rounded-2xl border border-slate-800 bg-slate-950/60 p-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={proofModal.url}
+              alt="Payment Proof"
+              style={{ transform: `scale(${zoomScale})`, transformOrigin: 'center center' }}
+              className="max-w-full max-h-full object-contain rounded-xl transition-transform duration-150 shadow-2xl"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Mandatory Rejection Reason Modal */}
       {rejectTarget && (

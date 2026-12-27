@@ -67,6 +67,12 @@ const paymentTransactionSchema = new mongoose.Schema(
       trim: true,
       default: '',
     },
+    proof_attachment_url: {
+      type: String,
+      trim: true,
+      default: '',
+      immutable: (doc) => Boolean(doc.proof_attachment_url),
+    },
     allocationType: {
       type: String,
       enum: ['SPECIFIC_ORDER', 'FIFO'],

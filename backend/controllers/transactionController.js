@@ -6,6 +6,7 @@ const PaymentTransaction = require('../models/PaymentTransaction');
 const ApprovalRequest = require('../models/ApprovalRequest');
 const Notification = require('../models/Notification');
 const { isOwnerOrAdmin, getEffectiveRole, getEffectiveActorName, loadTenantThresholds } = require('../middleware/approvalMiddleware');
+const { validatePaymentProofAndDuplicateRef } = require('../utils/paymentProofUtils');
 const store = require('../utils/inMemoryStore');
 const { round2 } = require('../utils/mathUtils');
 
@@ -28,6 +29,7 @@ const receivePayment = async (req, res) => {
       paymentMode = 'CASH',
       referenceId,
       referenceNo,
+      proof_attachment_url,
       notes,
       date,
       paymentDate,
@@ -70,9 +72,9 @@ const receivePayment = async (req, res) => {
     }
 
     const txDate = date || paymentDate ? new Date(date || paymentDate) : new Date();
+    const rawRefInput = referenceId || referenceNo || req.body.reference_number || '';
     const receiptNo =
-      referenceId ||
-      referenceNo ||
+      rawRefInput ||
       `RCP-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
 
     // Enforce Maker-Checker Approval Policy on /api/transactions/receive-payment too
@@ -82,6 +84,18 @@ const receivePayment = async (req, res) => {
       actorName: getEffectiveActorName(req.user, req),
       thresholds: await loadTenantThresholds(req.tenantId),
     };
+
+    const proofCheck = await validatePaymentProofAndDuplicateRef({
+      isOwnerOrAdmin: approvalCtx.isOwnerOrAdmin,
+      paymentMode: finalPaymentMode,
+      referenceNo: rawRefInput,
+      proofAttachmentUrl: proof_attachment_url,
+      userFilter,
+    });
+    if (!proofCheck.ok) {
+      return res.status(proofCheck.status).json({ success: false, message: proofCheck.message });
+    }
+
     const needsApproval =
       !approvalCtx.isOwnerOrAdmin &&
       (approvalCtx.thresholds.require_approval_for_all_payments ||
@@ -97,7 +111,8 @@ const receivePayment = async (req, res) => {
         entryDate: new Date(),
         amountPaid: parsedAmount,
         paymentMode: finalPaymentMode,
-        referenceNo: referenceId || referenceNo || '',
+        referenceNo: proofCheck.cleanRef,
+        proof_attachment_url: proofCheck.cleanProof,
         allocationType: 'FIFO',
         allocations: [],
         approvalStatus: 'PENDING_APPROVAL',
@@ -123,6 +138,9 @@ const receivePayment = async (req, res) => {
             partyName: party.name,
             amountPaid: parsedAmount,
             paymentMode: finalPaymentMode,
+            payment_mode: finalPaymentMode,
+            reference_number: proofCheck.cleanRef,
+            proof_attachment_url: proofCheck.cleanProof,
             notes: notes || '',
           },
           status: 'PENDING',

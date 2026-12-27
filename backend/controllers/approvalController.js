@@ -6,7 +6,14 @@ const Party = require('../models/Party');
 const Tenant = require('../models/Tenant');
 const Notification = require('../models/Notification');
 const AuditLog = require('../models/AuditLog');
+const PaymentProof = require('../models/PaymentProof');
 const { loadTenantThresholds, DEFAULT_THRESHOLDS } = require('../middleware/approvalMiddleware');
+const {
+  ALLOWED_MIME_TYPES,
+  MAX_PROOF_BYTES,
+  signProofUrl,
+  verifyProofSignature,
+} = require('../utils/paymentProofUtils');
 const {
   executePaymentReconciliation,
   executeOrderDispatchEffects,
@@ -43,7 +50,20 @@ exports.getApprovals = async (req, res) => {
       }),
     ]);
 
-    return res.json({ success: true, approvals, pendingCount });
+    const enrichedApprovals = approvals.map((app) => {
+      if (app.payload?.proof_attachment_url) {
+        return {
+          ...app,
+          payload: {
+            ...app.payload,
+            signed_proof_url: signProofUrl(app.payload.proof_attachment_url, tenantId),
+          },
+        };
+      }
+      return app;
+    });
+
+    return res.json({ success: true, approvals: enrichedApprovals, pendingCount });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -340,6 +360,90 @@ exports.rejectRequest = async (req, res) => {
       message: 'Request rejected. Inventory and ledger remain untouched.',
       approval,
     });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+/**
+ * POST /api/approvals/upload-proof
+ * Upload payment proof (JPG/PNG/WEBP/PDF, max 5MB) to private PaymentProof storage
+ */
+exports.uploadPaymentProof = async (req, res) => {
+  try {
+    if (!isDbConnected()) {
+      return res.status(503).json({ success: false, message: 'Database required for private proof storage.' });
+    }
+    const { fileName, mimeType, dataBase64 } = req.body || {};
+    if (!fileName || !mimeType || !dataBase64) {
+      return res.status(400).json({ success: false, message: 'fileName, mimeType, and file data are required.' });
+    }
+    if (!ALLOWED_MIME_TYPES.has(mimeType)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid file format. Allowed formats: JPG, PNG, WEBP, or PDF.',
+      });
+    }
+
+    const base64Clean = String(dataBase64).replace(/^data:[^;]+;base64,/, '');
+    const buffer = Buffer.from(base64Clean, 'base64');
+    if (!buffer.length || buffer.length > MAX_PROOF_BYTES) {
+      return res.status(400).json({
+        success: false,
+        message: 'File size must be between 1 byte and 5 MB.',
+      });
+    }
+
+    const proof = await PaymentProof.create({
+      tenant_id: req.tenantId && mongoose.Types.ObjectId.isValid(req.tenantId) ? req.tenantId : null,
+      uploaded_by: req.userId && mongoose.Types.ObjectId.isValid(req.userId) ? req.userId : null,
+      file_name: String(fileName).trim().slice(0, 120),
+      mime_type: mimeType,
+      size_bytes: buffer.length,
+      data: buffer,
+    });
+
+    const proofPath = `/api/approvals/proof/${proof._id}`;
+    const signedUrl = signProofUrl(proofPath, req.tenantId || '');
+
+    return res.status(201).json({
+      success: true,
+      proof_attachment_url: proofPath,
+      signed_proof_url: signedUrl,
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+/**
+ * GET /api/approvals/proof/:id
+ * Serves private payment proof via short-lived HMAC signed URL
+ */
+exports.getSignedPaymentProof = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { expires, tenant, sig } = req.query;
+
+    if (!verifyProofSignature(id, expires, tenant || '', sig)) {
+      return res.status(403).json({ success: false, message: 'Invalid or expired signed proof URL.' });
+    }
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ success: false, message: 'Proof not found.' });
+    }
+
+    const proof = await PaymentProof.findById(id);
+    if (!proof) {
+      return res.status(404).json({ success: false, message: 'Proof not found.' });
+    }
+    if (tenant && proof.tenant_id && String(proof.tenant_id) !== String(tenant)) {
+      return res.status(403).json({ success: false, message: 'Access denied.' });
+    }
+
+    res.setHeader('Content-Type', proof.mime_type);
+    res.setHeader('Content-Disposition', `inline; filename="${proof.file_name.replace(/"/g, '')}"`);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.send(proof.data);
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
