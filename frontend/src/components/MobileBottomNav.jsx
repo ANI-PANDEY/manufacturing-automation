@@ -184,13 +184,13 @@ const MobileBottomNav = ({
               </button>
             </div>
             {[
-              { id: 'parties', label: t('partyDirectory') || 'Party & Client Directory', icon: Users, color: 'text-indigo-500' },
-              { id: 'warehouses', label: 'Godown / Branch Stock', icon: Warehouse, color: 'text-emerald-500' },
-              { id: 'shipments', label: 'Purchase Shipments', icon: Truck, color: 'text-cyan-500' },
-              { id: 'damaged', label: 'Damaged Products', icon: AlertOctagon, color: 'text-rose-500' },
-              { id: 'box-fit', label: 'Box Fit Calculator', icon: Box, color: 'text-teal-500' },
-              { id: 'approvals', label: 'Approvals Inbox', icon: ShieldCheck, color: 'text-amber-500' },
-              { id: 'migration', label: 'Old Data Migration', icon: Database, color: 'text-emerald-500' },
+              { id: 'parties', label: t('partyDirectory'), icon: Users, color: 'text-indigo-500' },
+              { id: 'warehouses', label: t('warehousesStock'), icon: Warehouse, color: 'text-emerald-500' },
+              { id: 'shipments', label: t('purchaseShipments'), icon: Truck, color: 'text-cyan-500' },
+              { id: 'damaged', label: t('damagedProducts'), icon: AlertOctagon, color: 'text-rose-500' },
+              { id: 'box-fit', label: t('boxFitCalculator'), icon: Box, color: 'text-teal-500' },
+              { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, color: 'text-amber-500' },
+              { id: 'migration', label: t('oldDataMigration'), icon: Database, color: 'text-emerald-500' },
             ].map((mod) => {
               const ModIcon = mod.icon;
               const isActive = activeTab === mod.id;
@@ -266,7 +266,7 @@ const MobileBottomNav = ({
               <LayoutGrid className="w-4 h-4 stroke-2" />
             </div>
             <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[54px]">
-              More
+              {t('more')}
             </span>
           </button>
         </div>

@@ -26,12 +26,12 @@ const Sidebar = ({ activeTab, setActiveTab, isCollapsed = false, toggleSidebar }
     { id: 'parties', label: t('partyDirectory'), icon: Users, shortcut: 'Alt+3', color: 'text-sky-400' },
     { id: 'orders', label: t('dispatchInvoices'), icon: ShoppingBag, shortcut: 'Alt+4', color: 'text-blue-400' },
     { id: 'inventory', label: t('inventoryStock'), icon: Boxes, shortcut: 'Alt+5', color: 'text-purple-400' },
-    { id: 'warehouses', label: 'Godown / Branch Stock', icon: Warehouse, shortcut: 'Alt+7', color: 'text-emerald-400' },
-    { id: 'shipments', label: 'Purchase Shipments', icon: Truck, shortcut: 'Alt+8', color: 'text-cyan-400' },
-    { id: 'damaged', label: 'Damaged Products', icon: AlertOctagon, shortcut: 'Alt+9', color: 'text-rose-400' },
-    { id: 'box-fit', label: 'Box Fit Calculator', icon: Box, shortcut: 'Alt+0', color: 'text-teal-400' },
-    { id: 'approvals', label: 'Approvals Inbox', icon: ShieldCheck, shortcut: 'Alt+A', color: 'text-amber-400' },
-    { id: 'migration', label: 'Old Data Migration', icon: Database, badge: 'Excel / Khata', shortcut: 'Alt+6', color: 'text-emerald-400' },
+    { id: 'warehouses', label: t('warehousesStock'), icon: Warehouse, shortcut: 'Alt+7', color: 'text-emerald-400' },
+    { id: 'shipments', label: t('purchaseShipments'), icon: Truck, shortcut: 'Alt+8', color: 'text-cyan-400' },
+    { id: 'damaged', label: t('damagedProducts'), icon: AlertOctagon, shortcut: 'Alt+9', color: 'text-rose-400' },
+    { id: 'box-fit', label: t('boxFitCalculator'), icon: Box, shortcut: 'Alt+0', color: 'text-teal-400' },
+    { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, shortcut: 'Alt+A', color: 'text-amber-400' },
+    { id: 'migration', label: t('oldDataMigration'), icon: Database, badge: 'Excel / Khata', shortcut: 'Alt+6', color: 'text-emerald-400' },
   ];
 
   return (

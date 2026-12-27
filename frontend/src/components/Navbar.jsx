@@ -147,15 +147,15 @@ const Navbar = ({
               <button
                 type="button"
                 onClick={() => {
-                  const nextLang = lang === 'en' ? 'hi' : lang === 'hi' ? 'hi_en' : 'en';
+                  const nextLang = lang === 'en' ? 'hi' : lang === 'hi' ? 'kn' : lang === 'kn' ? 'te' : 'en';
                   setLang(nextLang);
                 }}
                 className="h-9 inline-flex items-center space-x-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 px-2 sm:px-2.5 rounded-xl font-bold text-xs transition cursor-pointer shadow-sm active:scale-95 shrink-0 whitespace-nowrap"
-                title={`Current language: ${lang === 'hi' ? 'हिंदी (Hindi)' : lang === 'hi_en' ? 'Hinglish (Hi-En)' : 'English (EN)'}. Click to switch.`}
+                title={`Current language: ${lang === 'hi' ? 'हिंदी (Hindi)' : lang === 'kn' ? 'ಕನ್ನಡ (Kannada)' : lang === 'te' ? 'తెలుగు (Telugu)' : 'English (EN)'}. Click to switch.`}
               >
                 <Languages className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                 <span className="font-extrabold text-[11px] tracking-wide">
-                  {lang === 'hi' ? 'हिंदी' : lang === 'hi_en' ? 'Hi-En' : 'EN'}
+                  {lang === 'hi' ? 'हिंदी' : lang === 'kn' ? 'ಕನ್ನಡ' : lang === 'te' ? 'తెలుగు' : 'EN'}
                 </span>
               </button>
 
@@ -226,7 +226,7 @@ const Navbar = ({
                 title="Approvals Inbox (Payments & Large Dispatches)"
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                <span className="hidden xl:inline whitespace-nowrap">Approvals</span>
+                <span className="hidden xl:inline whitespace-nowrap">{t('approvals')}</span>
                 {pendingApprovalsCount > 0 && (
                   <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black leading-tight">
                     {pendingApprovalsCount}
@@ -299,7 +299,8 @@ const Navbar = ({
                         >
                           <option value="en">English (EN)</option>
                           <option value="hi">हिंदी (Hindi)</option>
-                          <option value="hi_en">Hinglish (Hi-En)</option>
+                          <option value="kn">ಕನ್ನಡ (Kannada)</option>
+                          <option value="te">తెలుగు (Telugu)</option>
                         </select>
                       </div>
 
@@ -470,17 +471,17 @@ const Navbar = ({
                   Navigation
                 </p>
                 {[
-                  { id: 'dashboard', label: 'Overview Dashboard', icon: LayoutDashboard, color: 'text-sky-500' },
-                  { id: 'ledger', label: 'Party Passbook Ledger', icon: BookOpen, color: 'text-amber-500' },
-                  { id: 'parties', label: 'Party & Client Directory', icon: Users, color: 'text-indigo-500' },
-                  { id: 'orders', label: 'Dispatch Invoices', icon: ShoppingBag, color: 'text-blue-500' },
-                  { id: 'inventory', label: 'Inventory & Stock', icon: Boxes, color: 'text-purple-500' },
-                  { id: 'warehouses', label: 'Godown / Branch Stock', icon: Warehouse, color: 'text-emerald-500' },
-                  { id: 'shipments', label: 'Purchase Shipments', icon: Truck, color: 'text-cyan-500' },
-                  { id: 'damaged', label: 'Damaged Products', icon: AlertOctagon, color: 'text-rose-500' },
-                  { id: 'box-fit', label: 'Box Fit Calculator', icon: Box, color: 'text-teal-500' },
-                  { id: 'approvals', label: 'Approvals Inbox', icon: ShieldCheck, color: 'text-amber-500' },
-                  { id: 'migration', label: 'Old Data Migration', icon: Database, color: 'text-emerald-500' },
+                  { id: 'dashboard', label: t('overviewDashboard'), icon: LayoutDashboard, color: 'text-sky-500' },
+                  { id: 'ledger', label: t('partyLedger'), icon: BookOpen, color: 'text-amber-500' },
+                  { id: 'parties', label: t('partyDirectory'), icon: Users, color: 'text-indigo-500' },
+                  { id: 'orders', label: t('dispatchInvoices'), icon: ShoppingBag, color: 'text-blue-500' },
+                  { id: 'inventory', label: t('inventoryStock'), icon: Boxes, color: 'text-purple-500' },
+                  { id: 'warehouses', label: t('warehousesStock'), icon: Warehouse, color: 'text-emerald-500' },
+                  { id: 'shipments', label: t('purchaseShipments'), icon: Truck, color: 'text-cyan-500' },
+                  { id: 'damaged', label: t('damagedProducts'), icon: AlertOctagon, color: 'text-rose-500' },
+                  { id: 'box-fit', label: t('boxFitCalculator'), icon: Box, color: 'text-teal-500' },
+                  { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, color: 'text-amber-500' },
+                  { id: 'migration', label: t('oldDataMigration'), icon: Database, color: 'text-emerald-500' },
                 ].map((item) => {
                   const ItemIcon = item.icon;
                   const isActive = activeTab === item.id;
@@ -610,7 +611,8 @@ const Navbar = ({
                 >
                   <option value="en">English</option>
                   <option value="hi">हिंदी</option>
-                  <option value="hi_en">Hinglish</option>
+                  <option value="kn">ಕನ್ನಡ</option>
+                  <option value="te">తెలుగు</option>
                 </select>
               </div>
 

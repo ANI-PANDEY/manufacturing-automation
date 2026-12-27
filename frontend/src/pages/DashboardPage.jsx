@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { partyService, orderService, inventoryService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
+import { useLanguage } from '../context/LanguageContext';
 
 const DashboardPage = ({
   onNavigate,
@@ -27,6 +28,7 @@ const DashboardPage = ({
   onOpenMigrationModal,
   refreshTrigger,
 }) => {
+  const { t } = useLanguage();
   const [parties, setParties] = useState([]);
   const [recentOrders, setRecentOrders] = useState([]);
   const [products, setProducts] = useState([]);
@@ -104,7 +106,7 @@ const DashboardPage = ({
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
-              Total Outstanding Due
+              {t('totalOutstandingDue')}
             </span>
             <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400 shadow-sm shrink-0">
               <CreditCard className="w-4 h-4" />
@@ -125,7 +127,7 @@ const DashboardPage = ({
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-sky-700 dark:text-sky-400 uppercase tracking-wider">
-              B2B Dispatch Orders
+              {t('b2bDispatchOrders')}
             </span>
             <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-600 dark:text-sky-400 shadow-sm shrink-0">
               <ShoppingCart className="w-4 h-4" />
@@ -146,7 +148,7 @@ const DashboardPage = ({
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-wider">
-              Active Parties
+              {t('activeParties')}
             </span>
             <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400 shadow-sm shrink-0">
               <Users className="w-4 h-4" />
@@ -167,7 +169,7 @@ const DashboardPage = ({
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
-              Inventory & Products
+              {t('inventoryProducts')}
             </span>
             <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shadow-sm shrink-0">
               <Boxes className="w-4 h-4" />
@@ -186,7 +188,7 @@ const DashboardPage = ({
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 sm:gap-6">
         {/* Left Column: Quick Action Touch Buttons */}
         <div className="space-y-4">
-          <h3 className="text-sm font-extrabold text-slate-800 dark:text-slate-200 tracking-tight">Quick Actions</h3>
+          <h3 className="text-sm font-extrabold text-slate-800 dark:text-slate-200 tracking-tight">{t('quickActions')}</h3>
 
           <div className="space-y-3">
             <button
@@ -198,7 +200,7 @@ const DashboardPage = ({
                   <CreditCard className="w-5 h-5" />
                 </div>
                 <div className="text-left">
-                  <span className="block leading-none font-black text-base">Receive Payment</span>
+                  <span className="block leading-none font-black text-base">{t('receivePayment')}</span>
                   <span className="text-[11px] font-medium text-emerald-100 mt-1 block">Record customer cash/bank entry</span>
                 </div>
               </div>
