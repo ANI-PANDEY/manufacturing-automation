@@ -672,8 +672,146 @@ const bulkImportOrders = async (req, res) => {
   }
 };
 
+/**
+ * @desc Edit/update an existing dispatch order (reconciles stock & party ledger delta safely)
+ * @route PUT /api/orders/:id
+ */
+const updateOrder = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { orderDate, items, taxRate, dispatchBranch, dispatchNotes } = req.body;
+    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
+    const userFilter = req.userFilter || {};
+
+    if (!isDbConnected || !mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Valid order ID and database connection required.' });
+    }
+
+    const order = await Order.findOne({ _id: id, ...userFilter });
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Dispatch order not found.' });
+    }
+
+    const isDispatched = order.approvalStatus !== 'PENDING_APPROVAL' && order.approvalStatus !== 'REJECTED';
+
+    // If items were provided, validate and adjust stock if already dispatched
+    let nextItems = order.items;
+    let subtotalAmount = order.subtotalAmount;
+
+    if (Array.isArray(items) && items.length > 0) {
+      // Restore old stock temporarily in memory/DB if already dispatched
+      if (isDispatched) {
+        for (const oldItem of order.items || []) {
+          if (!oldItem.product) continue;
+          const oldProd = await Product.findOne({ _id: oldItem.product, ...userFilter });
+          if (oldProd) {
+            oldProd.stockQuantity = Math.round((oldProd.stockQuantity + oldItem.quantity + Number.EPSILON) * 10000) / 10000;
+            await oldProd.save();
+          }
+        }
+      }
+
+      subtotalAmount = 0;
+      const rebuilt = [];
+      for (const item of items) {
+        const product = await Product.findOne({ _id: item.productId || item.product, ...userFilter });
+        if (!product) {
+          return res.status(404).json({ success: false, message: `Product not found: ${item.productId || item.product}` });
+        }
+        const reqQty = Math.round((Number(item.quantity) + Number.EPSILON) * 10000) / 10000;
+        if (reqQty <= 0) {
+          return res.status(400).json({ success: false, message: `Quantity must be > 0 for ${product.productName}` });
+        }
+        if (isDispatched && product.stockQuantity < reqQty) {
+          return res.status(400).json({
+            success: false,
+            message: `Insufficient stock for '${product.productName}'. Available: ${product.stockQuantity}, Requested: ${reqQty}`,
+          });
+        }
+        if (isDispatched) {
+          product.stockQuantity = Math.round((product.stockQuantity - reqQty + Number.EPSILON) * 10000) / 10000;
+          await product.save();
+        }
+        const itemRate = round2(Number(item.unitPrice !== undefined ? item.unitPrice : product.unitPrice) || 0);
+        const itemSubtotal = round2(reqQty * itemRate);
+        subtotalAmount = round2(subtotalAmount + itemSubtotal);
+
+        rebuilt.push({
+          product: product._id,
+          productName: product.productName,
+          bags: Number(item.bags) || 0,
+          qtyPerBag: round2(Number(item.qtyPerBag) || 0),
+          quantity: reqQty,
+          unitPrice: itemRate,
+          unit: product.unit || 'Kg',
+          subtotal: itemSubtotal,
+        });
+      }
+      nextItems = rebuilt;
+    }
+
+    const nextTaxRate = taxRate !== undefined ? Number(taxRate) : Number(order.taxRate || 0);
+    const nextTaxAmount = round2((subtotalAmount * nextTaxRate) / 100);
+    const nextTotalAmount = round2(subtotalAmount + nextTaxAmount);
+    const oldTotalAmount = round2(order.totalAmount || 0);
+    const totalDelta = round2(nextTotalAmount - oldTotalAmount);
+
+    order.items = nextItems;
+    order.subtotalAmount = subtotalAmount;
+    order.taxRate = nextTaxRate;
+    order.taxAmount = nextTaxAmount;
+    order.totalAmount = nextTotalAmount;
+    order.balanceDue = round2(Math.max(0, nextTotalAmount - (order.paidAmount || 0)));
+    order.paymentStatus =
+      order.balanceDue <= 0 ? 'PAID' : order.paidAmount > 0 ? 'PARTIAL' : 'UNPAID';
+    if (orderDate) order.orderDate = new Date(orderDate);
+    if (dispatchBranch !== undefined) order.dispatchBranch = String(dispatchBranch).trim() || 'Main Plant';
+    if (dispatchNotes !== undefined) order.dispatchNotes = dispatchNotes;
+
+    await order.save();
+
+    if (isDispatched && totalDelta !== 0) {
+      const party = await Party.findOne({ _id: order.party, ...userFilter });
+      if (party) {
+        party.currentBalance = round2((party.currentBalance || 0) + totalDelta);
+        await party.save();
+      }
+      await Transaction.findOneAndUpdate(
+        { referenceId: order.orderNumber, type: 'INVOICE', ...userFilter },
+        {
+          $set: {
+            debit: nextTotalAmount,
+            date: order.orderDate,
+            ...(dispatchNotes !== undefined ? { notes: dispatchNotes } : {}),
+          },
+        }
+      );
+    } else if (!isDispatched && order.approvalStatus === 'PENDING_APPROVAL') {
+      await ApprovalRequest.findOneAndUpdate(
+        { entity_type: 'DISPATCH_ORDER', entity_id: String(order._id), status: { $in: ['PENDING', 'pending'] } },
+        {
+          $set: {
+            amount_or_value: nextTotalAmount,
+            summary: `#${order.orderNumber} · Edited · ₹${nextTotalAmount.toLocaleString('en-IN')}`,
+          },
+        }
+      );
+    }
+
+    const populated = await Order.findById(order._id).populate('party', 'name phone email gstin address').lean();
+    return res.json({
+      success: true,
+      message: `Dispatch #${order.orderNumber} updated successfully.`,
+      order: populated,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 module.exports = {
   createOrder,
+  updateOrder,
   bulkImportOrders,
   getOrders,
   getOrderById,

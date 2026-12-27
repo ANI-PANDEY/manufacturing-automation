@@ -4,7 +4,7 @@ import { orderService, inventoryService, approvalService } from '../services/api
 import { formatCurrency } from '../utils/exportUtils';
 import { useAuth } from '../context/AuthContext';
 
-const CreateOrderModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
+const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onSuccess }) => {
   const { user } = useAuth();
   const effRole = String(user?.memberRole || user?.role || '').toUpperCase();
   const isOwnerOrAdmin =
@@ -38,8 +38,38 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
           if (res.data?.success && res.data.settings) setThresholds(res.data.settings);
         })
         .catch(() => {});
+
+      if (editOrder) {
+        setPartyId(editOrder.party?._id || editOrder.party || '');
+        setOrderDate(
+          editOrder.orderDate ? new Date(editOrder.orderDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]
+        );
+        setTaxRate(editOrder.taxRate ?? 18);
+        setDispatchBranch(editOrder.dispatchBranch || 'Main Plant');
+        setDispatchNotes(editOrder.dispatchNotes || '');
+        setItems(
+          (editOrder.items || []).length > 0
+            ? editOrder.items.map((it) => ({
+                productId: it.product?._id || it.product || '',
+                bags: it.bags || '',
+                qtyPerBag: it.qtyPerBag || '',
+                quantity: it.quantity || 1,
+                unitPrice: it.unitPrice || 0,
+                unit: it.unit || 'Kg',
+              }))
+            : [{ productId: '', bags: '', qtyPerBag: '', quantity: 1, unitPrice: 0, unit: 'Kg' }]
+        );
+      } else {
+        setPartyId('');
+        setOrderDate(new Date().toISOString().split('T')[0]);
+        setTaxRate(18);
+        setDispatchBranch('Main Plant');
+        setDispatchNotes('');
+        setItems([{ productId: '', bags: '', qtyPerBag: '', quantity: 1, unitPrice: 0, unit: 'Kg' }]);
+      }
+      setError('');
     }
-  }, [isOpen]);
+  }, [isOpen, editOrder]);
 
   const fetchProducts = async () => {
     try {
@@ -134,7 +164,9 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
         })),
       };
 
-      const res = await orderService.create(payload);
+      const res = editOrder?._id
+        ? await orderService.update(editOrder._id, payload)
+        : await orderService.create(payload);
       if (res.data?.success) {
         onSuccess && onSuccess(res.data);
         onClose();
@@ -156,7 +188,9 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
               <ShoppingCart className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-extrabold text-white">Create Dispatch Invoice</h3>
+              <h3 className="text-base font-extrabold text-white">
+                {editOrder ? `Edit Dispatch Invoice #${editOrder.orderNumber}` : 'Create Dispatch Invoice'}
+              </h3>
               <p className="text-xs text-slate-300">Itemized billing with Bags (बोरी), Qty/Bag (kg), & auto-stock deduction</p>
             </div>
           </div>
@@ -189,6 +223,11 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
                 required
               >
                 <option value="">-- Choose Party --</option>
+                {editOrder?.party?._id && !parties.some((p) => p._id === editOrder.party._id) && (
+                  <option value={editOrder.party._id}>
+                    {editOrder.party.name}
+                  </option>
+                )}
                 {parties.map((p) => {
                   const cleanPh = p.phone ? p.phone.replace(/\D/g, '').slice(-10) : '';
                   return (
@@ -472,7 +511,11 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
                   >
                     <CheckCircle2 className="w-4 h-4 text-white" />
                     <span>
-                      {requiresOwnerApproval ? 'Submit for Owner Approval' : 'Generate Invoice & Deduct Stock'}
+                      {editOrder
+                        ? 'Save Updated Dispatch'
+                        : requiresOwnerApproval
+                        ? 'Submit for Owner Approval'
+                        : 'Generate Invoice & Deduct Stock'}
                     </span>
                   </button>
                 </div>

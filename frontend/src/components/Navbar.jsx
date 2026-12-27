@@ -141,50 +141,6 @@ const Navbar = ({
               </div>
             </div>
 
-            {/* CENTER: Main ERP Quick Actions (Adapts gracefully on laptop and desktop) */}
-            <div className="hidden lg:flex items-center space-x-1.5 xl:space-x-2 shrink-0">
-              {/* Inward Stock Button */}
-              <button
-                onClick={onOpenInwardModal}
-                title="Inward Stock (Alt + I)"
-                className="h-9 inline-flex items-center justify-center space-x-1.5 bg-purple-50 hover:bg-purple-100 dark:bg-purple-950/40 dark:hover:bg-purple-900/50 text-purple-700 dark:text-purple-300 px-2.5 xl:px-3 rounded-xl text-xs font-bold border border-purple-200/80 dark:border-purple-800/50 transition shadow-sm shrink-0 whitespace-nowrap active:scale-95 cursor-pointer"
-              >
-                <PackagePlus className="w-4 h-4 text-purple-600 dark:text-purple-400 shrink-0" />
-                <span className="hidden xl:inline whitespace-nowrap">{t('inwardStock')}</span>
-              </button>
-
-              {/* Create Dispatch Button */}
-              <button
-                onClick={onOpenOrderModal}
-                title="Create Dispatch Invoice (Alt + D)"
-                className="h-9 inline-flex items-center justify-center space-x-1.5 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/40 dark:hover:bg-sky-900/50 text-sky-700 dark:text-sky-300 px-2.5 xl:px-3 rounded-xl text-xs font-bold border border-sky-200/80 dark:border-sky-800/50 transition shadow-sm shrink-0 whitespace-nowrap active:scale-95 cursor-pointer"
-              >
-                <ShoppingCart className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                <span className="hidden xl:inline whitespace-nowrap">{t('createDispatch')}</span>
-              </button>
-
-              {/* Receive Payment Button */}
-              <button
-                onClick={() => onOpenPaymentModal('')}
-                title="Receive Payment (Alt + P)"
-                className="h-9 inline-flex items-center space-x-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white px-2.5 xl:px-3.5 rounded-xl text-xs font-bold shadow-md shadow-emerald-500/20 transition transform active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
-              >
-                <CreditCard className="w-4 h-4 text-white shrink-0" />
-                <span className="hidden sm:inline xl:hidden whitespace-nowrap">{t('payBalance') || 'Payment'}</span>
-                <span className="hidden xl:inline whitespace-nowrap">{t('receivePayment')}</span>
-              </button>
-
-              {/* Import Old Data Button */}
-              <button
-                onClick={() => onOpenMigrationModal && onOpenMigrationModal('parties')}
-                title="Import Old Data & Excel Records (डेटा माइग्रेशन)"
-                className="h-9 inline-flex items-center justify-center space-x-1.5 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 px-2.5 xl:px-3 rounded-xl text-xs font-bold border border-indigo-200/80 dark:border-indigo-800/50 transition shadow-sm shrink-0 whitespace-nowrap active:scale-95 cursor-pointer"
-              >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                <span className="hidden xl:inline whitespace-nowrap">{t('importData')}</span>
-              </button>
-            </div>
-
             {/* RIGHT: Responsive Controls & Profile Dropdown */}
             <div className="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
               {/* Quick Language Toggle Button */}

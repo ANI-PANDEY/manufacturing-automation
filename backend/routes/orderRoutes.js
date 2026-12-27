@@ -3,6 +3,7 @@ const router = express.Router();
 const { attachApprovalPolicy } = require('../middleware/approvalMiddleware');
 const {
   createOrder,
+  updateOrder,
   bulkImportOrders,
   getOrders,
   getOrderById,
@@ -10,6 +11,7 @@ const {
 } = require('../controllers/orderController');
 
 router.post('/', attachApprovalPolicy, createOrder);
+router.put('/:id', updateOrder);
 router.post('/bulk-import', bulkImportOrders);
 router.get('/', getOrders);
 router.get('/:id', getOrderById);

@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { ShoppingBag, Plus, Search, Filter, CheckCircle2, Clock, AlertCircle, Eye, Download, FileText, Trash2, ShieldAlert, FileSpreadsheet } from 'lucide-react';
+import { ShoppingBag, Plus, Search, Filter, CheckCircle2, Clock, AlertCircle, Eye, Download, FileText, Trash2, ShieldAlert, FileSpreadsheet, Edit3 } from 'lucide-react';
 import { orderService, orgService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
 import ViewInvoiceModal from '../components/ViewInvoiceModal';
+import CreateOrderModal from '../components/CreateOrderModal';
 import DataMigrationModal from '../components/DataMigrationModal';
 import { usePermissions } from '../hooks/usePermissions';
 import { useToast } from '../components/ToastProvider';
@@ -24,6 +25,7 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
 
   // Delete Invoice Modal state
   const [orderToDelete, setOrderToDelete] = useState(null);
+  const [orderToEdit, setOrderToEdit] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteSuccessMsg, setDeleteSuccessMsg] = useState('');
 
@@ -293,6 +295,15 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
                         </button>
 
                         <button
+                          onClick={() => setOrderToEdit(ord)}
+                          className="inline-flex items-center space-x-1 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/50 text-xs font-bold px-2.5 py-1.5 rounded-xl transition transform active:scale-95 cursor-pointer"
+                          title="Edit Dispatch Invoice"
+                        >
+                          <Edit3 className="w-3.5 h-3.5 text-amber-500" />
+                          <span>Edit</span>
+                        </button>
+
+                        <button
                           onClick={() => setOrderToDelete(ord)}
                           className="p-1.5 rounded-xl text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
                           title="Delete / Cancel Invoice Bill"
@@ -353,6 +364,18 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
           </div>
         </div>
       )}
+
+      {/* Edit Dispatch Modal */}
+      <CreateOrderModal
+        isOpen={Boolean(orderToEdit)}
+        onClose={() => setOrderToEdit(null)}
+        editOrder={orderToEdit}
+        onSuccess={() => {
+          setOrderToEdit(null);
+          fetchOrders();
+          showToast('Dispatch invoice updated successfully!', 'success');
+        }}
+      />
 
       {/* Global Invoice / Bill Viewer Modal */}
       <ViewInvoiceModal
