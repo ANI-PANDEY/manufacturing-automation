@@ -319,7 +319,7 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onS
 
             {/* Desktop Table Header */}
             <div className="overflow-x-auto custom-scrollbar pb-1">
-              <div className="min-w-[650px]">
+              <div className="sm:min-w-[650px]">
                 <div className="hidden sm:grid grid-cols-12 gap-2.5 px-3 py-2 bg-slate-100 dark:bg-slate-800/60 rounded-xl text-[11px] font-extrabold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-2 border border-slate-200 dark:border-slate-700/60">
                   <div className="col-span-3">Item / Product Name</div>
                   <div className="col-span-2 text-center">Bags / Pcs (बोरी)</div>

@@ -212,8 +212,153 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
         </div>
       </div>
 
-      {/* Orders Table */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl overflow-hidden">
+      {/* Mobile Card View (< 768px) */}
+      <div className="md:hidden space-y-3">
+        {filteredOrders.length === 0 ? (
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 text-center text-xs text-slate-400">
+            No dispatch orders found matching criteria.
+          </div>
+        ) : (
+          filteredOrders.map((ord) => (
+            <div
+              key={ord._id}
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 space-y-3 shadow-sm"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <button
+                    onClick={() => handleOpenBillModal(ord)}
+                    className="font-mono text-sm font-black text-sky-600 dark:text-sky-400 flex items-center gap-1.5"
+                  >
+                    <FileText className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{ord.orderNumber}</span>
+                  </button>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                    {ord.party?.name || 'N/A'}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                    {new Date(ord.orderDate).toLocaleDateString('en-IN')} • {ord.dispatchBranch || 'Main Plant'}
+                  </p>
+                </div>
+                <span
+                  className={`text-[10px] font-black px-2.5 py-1 rounded-full border shrink-0 ${
+                    ord.approvalStatus === 'PENDING_APPROVAL'
+                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                      : ord.approvalStatus === 'REJECTED'
+                      ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                      : ord.paymentStatus === 'PAID'
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                      : ord.paymentStatus === 'PARTIAL'
+                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                      : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                  }`}
+                >
+                  {ord.approvalStatus === 'PENDING_APPROVAL'
+                    ? 'Pending Approval'
+                    : ord.approvalStatus === 'REJECTED'
+                    ? 'Rejected'
+                    : ord.paymentStatus}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 bg-slate-50 dark:bg-slate-950/60 rounded-2xl p-2.5 text-center text-xs">
+                <div>
+                  <span className="text-[10px] text-slate-400 block">Total</span>
+                  <span className="font-mono font-black text-slate-900 dark:text-white">{formatCurrency(ord.totalAmount)}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-emerald-500 block">Paid</span>
+                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">{formatCurrency(ord.paidAmount)}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-amber-500 block">Due</span>
+                  <span className="font-mono font-bold text-amber-600 dark:text-amber-400">{formatCurrency(ord.balanceDue)}</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div>
+                  {ord.pre_dispatch_qc_status === 'PASSED' ? (
+                    <span className="inline-flex text-[10px] font-black px-2 py-0.5 rounded-full border bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30">
+                      QC Passed {ord.qc_certificate_number ? `(${ord.qc_certificate_number})` : ''}
+                    </span>
+                  ) : ord.requires_qc ? (
+                    <span className="inline-flex text-[10px] font-black px-2 py-0.5 rounded-full border bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30">
+                      {ord.pre_dispatch_qc_status === 'FAILED' ? 'QC Failed' : 'QC Pending'}
+                    </span>
+                  ) : (
+                    <span className="inline-flex text-[10px] font-bold px-2 py-0.5 rounded-full border bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700">
+                      QC Not Required
+                    </span>
+                  )}
+                </div>
+
+                {ord.dispatched_status !== 'DISPATCHED' &&
+                  ord.pre_dispatch_qc_status !== 'PASSED' &&
+                  ord.approvalStatus !== 'PENDING_APPROVAL' &&
+                  ord.approvalStatus !== 'REJECTED' && (
+                    <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(ord.requires_qc)}
+                        onChange={(e) => handleToggleOrderQc(ord, e.target.checked)}
+                        className="w-4 h-4 rounded text-emerald-600"
+                      />
+                      <span>Send for QC</span>
+                    </label>
+                  )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  onClick={() => handleMarkDispatched(ord)}
+                  disabled={(ord.requires_qc && ord.pre_dispatch_qc_status !== 'PASSED') || ord.dispatched_status === 'DISPATCHED'}
+                  className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold px-3 rounded-xl disabled:opacity-40"
+                >
+                  <Truck className="w-3.5 h-3.5" />
+                  <span>{ord.dispatched_status === 'DISPATCHED' ? 'Dispatched' : 'Gate Pass'}</span>
+                </button>
+                {ord.pre_dispatch_qc_status === 'PASSED' && (
+                  <button
+                    onClick={() => setQcBillOrder(ord)}
+                    className="min-h-[42px] inline-flex items-center justify-center gap-1 bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800/50 text-xs font-bold px-3 rounded-xl"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>QC Bill</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => handleOpenBillModal(ord)}
+                  disabled={ord.approvalStatus === 'PENDING_APPROVAL' || ord.approvalStatus === 'REJECTED'}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-1 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800/50 text-xs font-bold px-3 rounded-xl disabled:opacity-40"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Bill</span>
+                </button>
+                {(isOwnerOrAdmin || ord.approvalStatus === 'PENDING_APPROVAL' || ord.approvalStatus === 'REJECTED' || ord.approvalStatus === 'DRAFT') && (
+                  <button
+                    onClick={() => setOrderToEdit(ord)}
+                    className="min-h-[42px] inline-flex items-center justify-center bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/50 text-xs font-bold px-3 rounded-xl"
+                    title="Edit"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  onClick={() => setOrderToDelete(ord)}
+                  className="min-h-[42px] px-3 rounded-xl text-rose-500 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/40"
+                  title="Delete"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Orders Table (>= 768px) */}
+      <div className="hidden md:block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl overflow-hidden">
         <div className="overflow-x-auto custom-scrollbar">
           <table className="w-full min-w-[800px] text-left border-collapse text-xs">
             <thead>

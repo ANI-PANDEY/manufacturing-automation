@@ -470,7 +470,7 @@ const PartyLedger = ({ parties = [], selectedPartyId: initialPartyId = '', onOpe
                     <th className="py-3.5 px-4 text-right">{t('remainingBalanceRs')}</th>
                     <th className="py-3.5 px-4">{t('status')}</th>
                     <th className="py-3.5 px-4">{t('modeNotes')}</th>
-                    <th className="py-3.5 px-4 text-center sticky right-0 bg-slate-100 dark:bg-slate-800 font-black z-10 border-l border-slate-200 dark:border-slate-700 shadow-sm">
+                    <th className="py-3.5 px-4 text-center md:sticky md:right-0 bg-slate-100 dark:bg-slate-800 font-black z-10 border-l border-slate-200 dark:border-slate-700 shadow-sm">
                       {t('actions')}
                     </th>
                   </tr>
