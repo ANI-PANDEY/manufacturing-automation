@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ShoppingBag, Plus, Search, Filter, CheckCircle2, Clock, AlertCircle, Eye, Download, FileText, Trash2, ShieldAlert, FileSpreadsheet, Edit3 } from 'lucide-react';
+import { ShoppingBag, Plus, Search, Filter, CheckCircle2, Clock, AlertCircle, Eye, Download, FileText, Trash2, ShieldAlert, FileSpreadsheet, Edit3, Truck } from 'lucide-react';
 import { orderService, orgService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
 import ViewInvoiceModal from '../components/ViewInvoiceModal';
@@ -61,6 +61,18 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
   const handleOpenBillModal = (order) => {
     setSelectedOrderForBill(order);
     setIsBillModalOpen(true);
+  };
+
+  const handleMarkDispatched = async (ord) => {
+    try {
+      const res = await orderService.dispatch(ord._id, {});
+      if (res.data?.success) {
+        showToast(res.data.message || 'Gate Pass generated & marked Dispatched.', 'success');
+        fetchOrders();
+      }
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Pre-Dispatch QC must be passed first', 'error');
+    }
   };
 
   const handleDeleteOrderConfirm = async () => {
@@ -285,9 +297,46 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
                           {ord.paymentStatus}
                         </span>
                       )}
+                      <div className="mt-1 space-y-0.5">
+                        <span
+                          className={`inline-flex whitespace-nowrap text-[9px] font-black px-2 py-0.5 rounded-full border ${
+                            ord.pre_dispatch_qc_status === 'PASSED'
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                              : ord.pre_dispatch_qc_status === 'FAILED'
+                              ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                          }`}
+                        >
+                          {ord.pre_dispatch_qc_status === 'PASSED'
+                            ? 'QC Passed'
+                            : ord.pre_dispatch_qc_status === 'FAILED'
+                            ? 'QC Failed'
+                            : 'QC Pending'}
+                        </span>
+                        {ord.pre_dispatch_qc_by && (
+                          <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
+                            QC by {ord.pre_dispatch_qc_by}
+                          </div>
+                        )}
+                      </div>
                     </td>
                     <td className="py-4 px-4 text-center">
                       <div className="flex items-center justify-center space-x-2">
+                        <button
+                          onClick={() => handleMarkDispatched(ord)}
+                          disabled={ord.pre_dispatch_qc_status !== 'PASSED' || ord.dispatched_status === 'DISPATCHED'}
+                          className="inline-flex items-center space-x-1 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50 text-xs font-bold px-2.5 py-1.5 rounded-xl transition transform active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                          title={
+                            ord.dispatched_status === 'DISPATCHED'
+                              ? 'Already Dispatched'
+                              : ord.pre_dispatch_qc_status !== 'PASSED'
+                              ? 'Pre-Dispatch QC must be passed first'
+                              : 'Mark Dispatched / Gate Pass'
+                          }
+                        >
+                          <Truck className="w-3.5 h-3.5 text-emerald-500" />
+                          <span>{ord.dispatched_status === 'DISPATCHED' ? 'Dispatched' : 'Gate Pass'}</span>
+                        </button>
                         <button
                           onClick={() => handleOpenBillModal(ord)}
                           disabled={ord.approvalStatus === 'PENDING_APPROVAL' || ord.approvalStatus === 'REJECTED'}

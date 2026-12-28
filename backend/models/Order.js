@@ -151,6 +151,49 @@ const orderSchema = new mongoose.Schema(
       trim: true,
       default: 'Main Plant',
     },
+    dispatchBranchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Warehouse',
+      default: null,
+    },
+    pre_dispatch_qc_status: {
+      type: String,
+      enum: ['PENDING', 'PASSED', 'FAILED'],
+      default: 'PENDING',
+      index: true,
+    },
+    pre_dispatch_qc_by: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    pre_dispatch_qc_at: {
+      type: Date,
+      default: null,
+    },
+    pre_dispatch_qc_notes: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    dispatched_status: {
+      type: String,
+      enum: ['READY', 'DISPATCHED'],
+      default: 'READY',
+    },
+    gate_pass_at: {
+      type: Date,
+      default: null,
+    },
+    qc_override_by: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    qc_override_at: {
+      type: Date,
+      default: null,
+    },
     dispatchNotes: {
       type: String,
       trim: true,

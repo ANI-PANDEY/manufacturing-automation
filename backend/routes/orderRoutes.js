@@ -4,6 +4,7 @@ const { attachApprovalPolicy } = require('../middleware/approvalMiddleware');
 const {
   createOrder,
   updateOrder,
+  dispatchOrder,
   getLastBookedPrices,
   bulkImportOrders,
   getOrders,
@@ -13,6 +14,7 @@ const {
 
 router.get('/last-prices', getLastBookedPrices);
 router.post('/', attachApprovalPolicy, createOrder);
+router.post('/:id/dispatch', dispatchOrder);
 router.put('/:id', updateOrder);
 router.patch('/:id', updateOrder);
 router.post('/bulk-import', bulkImportOrders);

@@ -61,6 +61,7 @@ app.use('/api/super-admin', protect, verifySuperAdmin, require('./routes/superAd
 app.use('/api/org', protect, require('./routes/orgModulesRoutes'));
 app.use('/api/operations', protect, require('./routes/operationsRoutes'));
 app.use('/api/approvals', protect, require('./routes/approvalRoutes'));
+app.use('/api/qc', protect, require('./routes/qcRoutes'));
 app.use('/api/parties', protect, require('./routes/partyRoutes'));
 app.use('/api/payments', protect, require('./routes/paymentRoutes'));
 app.use('/api/orders', protect, require('./routes/orderRoutes'));

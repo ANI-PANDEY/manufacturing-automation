@@ -2,6 +2,8 @@ const { round2 } = require('./mathUtils');
 
 class InMemoryStore {
   constructor() {
+    this.qualityChecks = [];
+    this.inventoryLedger = [];
     this.parties = [
       {
         _id: 'p_apex_101',

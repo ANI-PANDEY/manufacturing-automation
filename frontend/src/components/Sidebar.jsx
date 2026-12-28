@@ -14,6 +14,7 @@ import {
   AlertOctagon,
   Box,
   ShieldCheck,
+  ClipboardCheck,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { usePermissions } from '../hooks/usePermissions';
@@ -31,6 +32,7 @@ const Sidebar = ({ activeTab, setActiveTab, isCollapsed = false, toggleSidebar }
     { id: 'warehouses', label: t('warehousesStock'), icon: Warehouse, shortcut: 'Alt+7', color: 'text-emerald-400', perms: ['can_edit_stock'] },
     { id: 'shipments', label: t('purchaseShipments'), icon: Truck, shortcut: 'Alt+8', color: 'text-cyan-400', perms: ['can_manage_shipments', 'can_edit_stock'] },
     { id: 'damaged', label: t('damagedProducts'), icon: AlertOctagon, shortcut: 'Alt+9', color: 'text-rose-400', perms: ['can_manage_shipments', 'can_edit_stock'] },
+    { id: 'qc', label: t('qcPass') || 'QC Pass', icon: ClipboardCheck, shortcut: 'Alt+Q', color: 'text-emerald-400', perms: ['can_manage_shipments', 'can_edit_stock'] },
     { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, shortcut: 'Alt+A', color: 'text-amber-400', ownerOnly: true },
     { id: 'migration', label: t('oldDataMigration'), icon: Database, badge: 'Excel / Khata', shortcut: 'Alt+6', color: 'text-emerald-400', perms: ['can_edit_stock', 'can_view_reports'] },
   ];

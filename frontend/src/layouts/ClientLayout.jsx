@@ -11,6 +11,7 @@ import InventoryPage from '../pages/InventoryPage';
 import WarehouseInventoryPage from '../pages/WarehouseInventoryPage';
 import PurchaseShipmentsPage from '../pages/PurchaseShipmentsPage';
 import DamagedProductsPage from '../pages/DamagedProductsPage';
+import QcPassPage from '../pages/QcPassPage';
 import ApprovalsInboxPage from '../pages/ApprovalsInboxPage';
 import TeamSettingsPage from '../pages/settings/TeamSettingsPage';
 import BillingSettingsPage from '../pages/settings/BillingSettingsPage';
@@ -40,6 +41,7 @@ const TAB_PERMISSIONS = {
   warehouses: ['can_edit_stock'],
   shipments: ['can_manage_shipments', 'can_edit_stock'],
   damaged: ['can_manage_shipments', 'can_edit_stock'],
+  qc: ['can_manage_shipments', 'can_edit_stock'],
   approvals: ['__OWNER_ONLY__'],
   billing: ['can_manage_billing'],
   'audit-logs': ['can_view_reports', 'can_manage_staff'],
@@ -338,6 +340,10 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
 
             {activeTab === 'damaged' && (
               <DamagedProductsPage refreshTrigger={refreshTrigger} />
+            )}
+
+            {activeTab === 'qc' && (
+              <QcPassPage refreshTrigger={refreshTrigger} />
             )}
 
             {activeTab === 'approvals' && (

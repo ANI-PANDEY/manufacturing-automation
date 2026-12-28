@@ -993,9 +993,92 @@ const updateOrder = async (req, res) => {
   }
 };
 
+/**
+ * @desc Mark order dispatched / Generate Gate Pass with Pre-Dispatch QC Hard Gate Lock
+ * @route POST /api/orders/:id/dispatch
+ */
+const dispatchOrder = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { override_qc = false, override_reason = '' } = req.body || {};
+    const isDbConnected = mongoose.connection && mongoose.connection.readyState === 1;
+    const userFilter = req.userFilter || {};
+    const actorName = getEffectiveActorName(req.user, req);
+    const ownerAdmin = isOwnerOrAdmin(req.user, req);
+
+    if (!isDbConnected) {
+      const order = store.orders.find((o) => String(o._id) === String(id));
+      if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
+      if (order.pre_dispatch_qc_status !== 'PASSED') {
+        if (!(ownerAdmin && override_qc)) {
+          return res.status(400).json({
+            success: false,
+            message: 'Pre-Dispatch QC must be passed first',
+          });
+        }
+        order.qc_override_by = actorName;
+        order.qc_override_at = new Date();
+      }
+      order.dispatched_status = 'DISPATCHED';
+      order.gate_pass_at = new Date();
+      return res.json({ success: true, message: 'Gate Pass generated & order marked Dispatched.', order });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid order ID' });
+    }
+
+    const order = await Order.findOne({ _id: id, ...userFilter });
+    if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
+
+    if (['PENDING_APPROVAL', 'REJECTED'].includes(order.approvalStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Order must be approved before dispatching.',
+      });
+    }
+
+    if (order.pre_dispatch_qc_status !== 'PASSED') {
+      if (!(ownerAdmin && override_qc)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Pre-Dispatch QC must be passed first',
+        });
+      }
+      order.qc_override_by = actorName;
+      order.qc_override_at = new Date();
+      if (req.tenantId && mongoose.Types.ObjectId.isValid(req.tenantId)) {
+        await AuditLog.create({
+          tenant_id: req.tenantId,
+          actor_name: actorName,
+          actor_role: getEffectiveRole(req.user, req),
+          action: 'QC_GATE_OVERRIDE_DISPATCH',
+          entity_type: 'order',
+          entity_id: String(order._id),
+          old_data: { pre_dispatch_qc_status: order.pre_dispatch_qc_status },
+          new_data: { dispatched_status: 'DISPATCHED', override_reason: override_reason || 'Owner/Admin override' },
+        });
+      }
+    }
+
+    order.dispatched_status = 'DISPATCHED';
+    order.gate_pass_at = new Date();
+    await order.save();
+
+    return res.json({
+      success: true,
+      message: `Gate Pass generated & #${order.orderNumber} marked Dispatched.`,
+      order,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 module.exports = {
   createOrder,
   updateOrder,
+  dispatchOrder,
   getLastBookedPrices,
   bulkImportOrders,
   getOrders,

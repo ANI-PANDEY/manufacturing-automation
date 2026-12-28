@@ -8,6 +8,8 @@ const warehouseStockSchema = new mongoose.Schema(
     itemType: { type: String, enum: ['product', 'raw_material'], required: true },
     itemId: { type: mongoose.Schema.Types.ObjectId, required: true, index: true },
     quantity: { type: Number, default: 0, min: 0 },
+    available_stock: { type: Number, default: 0, min: 0 },
+    damaged_stock: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true }
 );

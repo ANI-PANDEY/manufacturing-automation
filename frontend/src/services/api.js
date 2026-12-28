@@ -95,6 +95,7 @@ export const orderService = {
   getById: (id) => api.get(`/orders/${id}`),
   create: (data) => api.post('/orders', data),
   update: (id, data) => api.patch(`/orders/${id}`, data),
+  dispatch: (id, data = {}) => api.post(`/orders/${id}/dispatch`, data),
   getLastPrices: (productId, customerId) =>
     api.get('/orders/last-prices', { params: { productId, customerId } }),
   bulkImport: (data) => api.post('/orders/bulk-import', data),
@@ -186,6 +187,16 @@ export const approvalService = {
   uploadProof: (data) => api.post('/approvals/upload-proof', data),
   getSettings: () => api.get('/approvals/settings'),
   updateSettings: (data) => api.put('/approvals/settings', data),
+};
+
+export const qcService = {
+  getPreDispatchPending: (params) => api.get('/qc/pre-dispatch/pending', { params }),
+  submitPreDispatch: (orderId, data) => api.post(`/qc/pre-dispatch/${orderId}/submit`, data),
+  getReturns: (params) => api.get('/qc/returns', { params }),
+  initiateReturn: (data) => api.post('/qc/returns/initiate', data),
+  inspectReturn: (qcId, data) => api.post(`/qc/returns/${qcId}/inspect`, data),
+  getReturnsSummary: (params) => api.get('/qc/reports/returns-summary', { params }),
+  uploadProof: (data) => api.post('/qc/upload-proof', data),
 };
 
 export const orgService = {
