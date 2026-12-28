@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { ShoppingBag, Plus, Search, Filter, CheckCircle2, Clock, AlertCircle, Eye, Download, FileText, Trash2, ShieldAlert, FileSpreadsheet, Edit3, Truck } from 'lucide-react';
-import { orderService, orgService } from '../services/api';
+import { ShoppingBag, Plus, Search, Filter, CheckCircle2, Clock, AlertCircle, Eye, Download, FileText, Trash2, ShieldAlert, FileSpreadsheet, Edit3, Truck, ShieldCheck } from 'lucide-react';
+import { orderService, orgService, qcService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
 import ViewInvoiceModal from '../components/ViewInvoiceModal';
+import QcPassedBillModal from '../components/QcPassedBillModal';
 import CreateOrderModal from '../components/CreateOrderModal';
 import DataMigrationModal from '../components/DataMigrationModal';
 import { usePermissions } from '../hooks/usePermissions';
@@ -34,6 +35,7 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
   // Delete Invoice Modal state
   const [orderToDelete, setOrderToDelete] = useState(null);
   const [orderToEdit, setOrderToEdit] = useState(null);
+  const [qcBillOrder, setQcBillOrder] = useState(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteSuccessMsg, setDeleteSuccessMsg] = useState('');
 
@@ -71,7 +73,19 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
         fetchOrders();
       }
     } catch (err) {
-      showToast(err.response?.data?.message || 'Pre-Dispatch QC must be passed first', 'error');
+      showToast(err.response?.data?.message || 'QC Pass required before shipment', 'error');
+    }
+  };
+
+  const handleToggleOrderQc = async (ord, checked) => {
+    try {
+      const res = await qcService.togglePreDispatch(ord._id, checked);
+      if (res.data?.success) {
+        showToast(res.data.message || (checked ? 'Sent to Pre-Dispatch QC' : 'QC marked Not Required'), 'info');
+        fetchOrders();
+      }
+    } catch (err) {
+      showToast(err.response?.data?.message || 'Failed to update QC requirement', 'error');
     }
   };
 
@@ -297,46 +311,78 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
                           {ord.paymentStatus}
                         </span>
                       )}
-                      <div className="mt-1 space-y-0.5">
-                        <span
-                          className={`inline-flex whitespace-nowrap text-[9px] font-black px-2 py-0.5 rounded-full border ${
-                            ord.pre_dispatch_qc_status === 'PASSED'
-                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-                              : ord.pre_dispatch_qc_status === 'FAILED'
-                              ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
-                          }`}
-                        >
-                          {ord.pre_dispatch_qc_status === 'PASSED'
-                            ? 'QC Passed'
-                            : ord.pre_dispatch_qc_status === 'FAILED'
-                            ? 'QC Failed'
-                            : 'QC Pending'}
-                        </span>
-                        {ord.pre_dispatch_qc_by && (
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
-                            QC by {ord.pre_dispatch_qc_by}
+                      <div className="mt-1 space-y-1">
+                        {ord.pre_dispatch_qc_status === 'PASSED' ? (
+                          <div>
+                            <span className="inline-flex whitespace-nowrap text-[9px] font-black px-2 py-0.5 rounded-full border bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30">
+                              QC Passed {ord.qc_certificate_number ? `(${ord.qc_certificate_number})` : ''}
+                            </span>
+                            {ord.pre_dispatch_qc_by && (
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5">
+                                QC by {ord.pre_dispatch_qc_by}
+                              </div>
+                            )}
                           </div>
+                        ) : ord.requires_qc ? (
+                          <span
+                            className={`inline-flex whitespace-nowrap text-[9px] font-black px-2 py-0.5 rounded-full border ${
+                              ord.pre_dispatch_qc_status === 'FAILED'
+                                ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                                : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                            }`}
+                          >
+                            {ord.pre_dispatch_qc_status === 'FAILED' ? 'QC Failed' : 'QC Pending'}
+                          </span>
+                        ) : (
+                          <span className="inline-flex whitespace-nowrap text-[9px] font-bold px-2 py-0.5 rounded-full border bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700">
+                            QC Not Required
+                          </span>
                         )}
+
+                        {ord.dispatched_status !== 'DISPATCHED' &&
+                          ord.pre_dispatch_qc_status !== 'PASSED' &&
+                          ord.approvalStatus !== 'PENDING_APPROVAL' &&
+                          ord.approvalStatus !== 'REJECTED' && (
+                            <label className="flex items-center gap-1.5 text-[10px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer select-none pt-0.5">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(ord.requires_qc)}
+                                onChange={(e) => handleToggleOrderQc(ord, e.target.checked)}
+                                className="w-3.5 h-3.5 rounded text-emerald-600 focus:ring-emerald-500"
+                              />
+                              <span>Send for QC</span>
+                            </label>
+                          )}
                       </div>
                     </td>
                     <td className="py-4 px-4 text-center">
                       <div className="flex items-center justify-center space-x-2">
                         <button
                           onClick={() => handleMarkDispatched(ord)}
-                          disabled={ord.pre_dispatch_qc_status !== 'PASSED' || ord.dispatched_status === 'DISPATCHED'}
+                          disabled={(ord.requires_qc && ord.pre_dispatch_qc_status !== 'PASSED') || ord.dispatched_status === 'DISPATCHED'}
                           className="inline-flex items-center space-x-1 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50 text-xs font-bold px-2.5 py-1.5 rounded-xl transition transform active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
                           title={
                             ord.dispatched_status === 'DISPATCHED'
                               ? 'Already Dispatched'
-                              : ord.pre_dispatch_qc_status !== 'PASSED'
-                              ? 'Pre-Dispatch QC must be passed first'
+                              : ord.requires_qc && ord.pre_dispatch_qc_status !== 'PASSED'
+                              ? 'QC Pass required before shipment'
                               : 'Mark Dispatched / Gate Pass'
                           }
                         >
                           <Truck className="w-3.5 h-3.5 text-emerald-500" />
                           <span>{ord.dispatched_status === 'DISPATCHED' ? 'Dispatched' : 'Gate Pass'}</span>
                         </button>
+
+                        {ord.pre_dispatch_qc_status === 'PASSED' && (
+                          <button
+                            onClick={() => setQcBillOrder(ord)}
+                            className="inline-flex items-center space-x-1 bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/40 dark:hover:bg-teal-900/50 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800/50 text-xs font-bold px-2.5 py-1.5 rounded-xl transition transform active:scale-95 cursor-pointer"
+                            title="View & Print QC Passed Bill"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5 text-teal-500" />
+                            <span>QC Bill</span>
+                          </button>
+                        )}
                         <button
                           onClick={() => handleOpenBillModal(ord)}
                           disabled={ord.approvalStatus === 'PENDING_APPROVAL' || ord.approvalStatus === 'REJECTED'}
@@ -442,6 +488,13 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
         onClose={() => setIsBillModalOpen(false)}
         order={selectedOrderForBill}
         onDeleteOrder={(ord) => setOrderToDelete(ord)}
+      />
+
+      {/* QC Passed Certificate / Bill Modal */}
+      <QcPassedBillModal
+        isOpen={Boolean(qcBillOrder)}
+        onClose={() => setQcBillOrder(null)}
+        orderOrQc={qcBillOrder}
       />
 
       {/* Historical Orders Migration Modal */}

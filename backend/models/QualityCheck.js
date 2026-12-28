@@ -88,6 +88,12 @@ const qualityCheckSchema = new mongoose.Schema(
       packaging_ok: { type: Boolean, default: false },
       expiry_ok: { type: Boolean, default: false },
     },
+    qc_certificate_number: {
+      type: String,
+      trim: true,
+      default: '',
+      index: true,
+    },
     notes: {
       type: String,
       trim: true,

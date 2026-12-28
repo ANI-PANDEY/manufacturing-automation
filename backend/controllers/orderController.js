@@ -1009,11 +1009,11 @@ const dispatchOrder = async (req, res) => {
     if (!isDbConnected) {
       const order = store.orders.find((o) => String(o._id) === String(id));
       if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
-      if (order.pre_dispatch_qc_status !== 'PASSED') {
+      if (order.requires_qc === true && order.pre_dispatch_qc_status !== 'PASSED') {
         if (!(ownerAdmin && override_qc)) {
           return res.status(400).json({
             success: false,
-            message: 'Pre-Dispatch QC must be passed first',
+            message: 'QC Pass required before shipment',
           });
         }
         order.qc_override_by = actorName;
@@ -1038,11 +1038,11 @@ const dispatchOrder = async (req, res) => {
       });
     }
 
-    if (order.pre_dispatch_qc_status !== 'PASSED') {
+    if (order.requires_qc === true && order.pre_dispatch_qc_status !== 'PASSED') {
       if (!(ownerAdmin && override_qc)) {
         return res.status(400).json({
           success: false,
-          message: 'Pre-Dispatch QC must be passed first',
+          message: 'QC Pass required before shipment',
         });
       }
       order.qc_override_by = actorName;

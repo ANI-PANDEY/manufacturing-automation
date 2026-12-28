@@ -223,10 +223,39 @@ exports.approveRequest = async (req, res) => {
         session,
       });
 
+      const requiresQc = Boolean(req.body?.requires_qc);
       orderDoc.approvalStatus = 'DISPATCHED';
       orderDoc.approvedByUserId = reviewerId;
       orderDoc.approvedAt = new Date();
+      orderDoc.requires_qc = requiresQc;
+      orderDoc.pre_dispatch_qc_status = requiresQc ? 'PENDING' : 'NOT_REQUIRED';
       await orderDoc.save({ session: session || null });
+
+      if (requiresQc) {
+        const QualityCheck = require('../models/QualityCheck');
+        const firstItem = (orderDoc.items || [])[0] || {};
+        const totalQty = (orderDoc.items || []).reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+        await QualityCheck.create(
+          [
+            {
+              tenant_id: req.tenantId || orderDoc.tenant_id || null,
+              user: orderDoc.user || reviewerId,
+              qc_type: 'PRE_DISPATCH',
+              dispatch_order_id: orderDoc._id,
+              order_number: orderDoc.orderNumber,
+              branch_id: orderDoc.dispatchBranchId || null,
+              branch_name: orderDoc.dispatchBranch || 'Main Plant',
+              product_id: firstItem.product || null,
+              product_name: firstItem.productName || '',
+              unit: firstItem.unit || 'Units',
+              total_qty: totalQty,
+              status: 'PENDING',
+              checked_by_name: req.user?.name || req.user?.email || 'Owner',
+            },
+          ],
+          { session: session || undefined }
+        );
+      }
     }
 
     approval.status = 'APPROVED';

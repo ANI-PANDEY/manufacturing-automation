@@ -4,6 +4,7 @@ const { uploadPaymentProof } = require('../controllers/approvalController');
 const {
   getPendingPreDispatch,
   submitPreDispatchQc,
+  togglePreDispatchQc,
   getReturnQcList,
   initiateReturnQc,
   inspectReturnQc,
@@ -12,6 +13,7 @@ const {
 
 router.get('/pre-dispatch/pending', getPendingPreDispatch);
 router.post('/pre-dispatch/:orderId/submit', submitPreDispatchQc);
+router.post('/pre-dispatch/:orderId/toggle', togglePreDispatchQc);
 
 router.get('/returns', getReturnQcList);
 router.post('/returns/initiate', initiateReturnQc);

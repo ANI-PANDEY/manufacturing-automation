@@ -37,6 +37,7 @@ const ApprovalsInboxPage = ({ onApprovalsChanged }) => {
   const [statusFilter, setStatusFilter] = useState('PENDING'); // 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL'
   const [toast, setToast] = useState(null);
   const [actionId, setActionId] = useState(null);
+  const [qcOptInMap, setQcOptInMap] = useState({}); // { [approvalId]: boolean }
 
   // Reject Modal
   const [rejectTarget, setRejectTarget] = useState(null);
@@ -89,7 +90,8 @@ const ApprovalsInboxPage = ({ onApprovalsChanged }) => {
   const handleApprove = async (item) => {
     setActionId(item._id);
     try {
-      const res = await approvalService.approve(item._id);
+      const requiresQc = item.entity_type === 'DISPATCH_ORDER' ? Boolean(qcOptInMap[item._id]) : false;
+      const res = await approvalService.approve(item._id, { requires_qc: requiresQc });
       if (res.data?.success) {
         showNotice('success', res.data.message || 'Approved successfully!');
         await loadData();
@@ -422,29 +424,45 @@ const ApprovalsInboxPage = ({ onApprovalsChanged }) => {
                 </div>
 
                 {upperStatus === 'PENDING' && isOwnerOrAdmin && (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={actionId === reqItem._id}
-                      onClick={() => handleApprove(reqItem)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-md shadow-emerald-600/20 transition cursor-pointer disabled:opacity-60"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>{actionId === reqItem._id ? 'Processing...' : 'Approve'}</span>
-                    </button>
+                  <div className="flex flex-col items-end gap-2 shrink-0">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={actionId === reqItem._id}
+                        onClick={() => handleApprove(reqItem)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black shadow-md shadow-emerald-600/20 transition cursor-pointer disabled:opacity-60"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>{actionId === reqItem._id ? 'Processing...' : 'Approve'}</span>
+                      </button>
 
-                    <button
-                      type="button"
-                      disabled={actionId === reqItem._id}
-                      onClick={() => {
-                        setRejectTarget(reqItem);
-                        setRejectionReason('');
-                      }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black shadow-md shadow-rose-600/20 transition cursor-pointer disabled:opacity-60"
-                    >
-                      <XCircle className="w-4 h-4" />
-                      <span>Reject</span>
-                    </button>
+                      <button
+                        type="button"
+                        disabled={actionId === reqItem._id}
+                        onClick={() => {
+                          setRejectTarget(reqItem);
+                          setRejectionReason('');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black shadow-md shadow-rose-600/20 transition cursor-pointer disabled:opacity-60"
+                      >
+                        <XCircle className="w-4 h-4" />
+                        <span>Reject</span>
+                      </button>
+                    </div>
+
+                    {reqItem.entity_type === 'DISPATCH_ORDER' && (
+                      <label className="inline-flex items-center gap-2 text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer select-none px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(qcOptInMap[reqItem._id])}
+                          onChange={(e) =>
+                            setQcOptInMap((prev) => ({ ...prev, [reqItem._id]: e.target.checked }))
+                          }
+                          className="w-3.5 h-3.5 rounded text-emerald-600 focus:ring-emerald-500"
+                        />
+                        <span>Send for QC before shipment</span>
+                      </label>
+                    )}
                   </div>
                 )}
               </div>

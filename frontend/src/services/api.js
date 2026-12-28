@@ -182,7 +182,7 @@ export const operationsService = {
 export const approvalService = {
   getPending: (params) => api.get('/approvals/pending', { params }),
   getAll: (params) => api.get('/approvals', { params }),
-  approve: (id) => api.post(`/approvals/${id}/approve`),
+  approve: (id, data = {}) => api.post(`/approvals/${id}/approve`, data),
   reject: (id, rejection_reason) => api.post(`/approvals/${id}/reject`, { rejection_reason }),
   uploadProof: (data) => api.post('/approvals/upload-proof', data),
   getSettings: () => api.get('/approvals/settings'),
@@ -192,6 +192,7 @@ export const approvalService = {
 export const qcService = {
   getPreDispatchPending: (params) => api.get('/qc/pre-dispatch/pending', { params }),
   submitPreDispatch: (orderId, data) => api.post(`/qc/pre-dispatch/${orderId}/submit`, data),
+  togglePreDispatch: (orderId, requires_qc) => api.post(`/qc/pre-dispatch/${orderId}/toggle`, { requires_qc }),
   getReturns: (params) => api.get('/qc/returns', { params }),
   initiateReturn: (data) => api.post('/qc/returns/initiate', data),
   inspectReturn: (qcId, data) => api.post(`/qc/returns/${qcId}/inspect`, data),

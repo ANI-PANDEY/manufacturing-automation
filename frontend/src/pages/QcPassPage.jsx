@@ -15,9 +15,11 @@ import {
   Loader2,
   CheckSquare,
   Square,
+  Printer,
 } from 'lucide-react';
 import { qcService, API_ORIGIN } from '../services/api';
 import { useToast } from '../components/ToastProvider';
+import QcPassedBillModal from '../components/QcPassedBillModal';
 
 const WASTE_REASONS = [
   { value: 'TRANSIT_DAMAGE', label: 'Transit Damage' },
@@ -77,6 +79,7 @@ const QcPassPage = ({ refreshTrigger }) => {
 
   // Proof Image Preview Modal
   const [zoomProofUrl, setZoomProofUrl] = useState('');
+  const [qcBillModalData, setQcBillModalData] = useState(null);
 
   const loadAllQcData = useCallback(async () => {
     try {
@@ -160,6 +163,9 @@ const QcPassPage = ({ refreshTrigger }) => {
       });
       if (res.data?.success) {
         showToast(res.data.message || `Pre-Dispatch QC ${status}`, status === 'PASSED' ? 'success' : 'info');
+        if (status === 'PASSED' && res.data.qc) {
+          setQcBillModalData(res.data.qc);
+        }
         loadAllQcData();
       }
     } catch (err) {
@@ -571,6 +577,16 @@ const QcPassPage = ({ refreshTrigger }) => {
                       <span>By {log.checked_by_name || 'Staff'}</span>
                     </div>
                     {log.notes && <p className="text-slate-600 dark:text-slate-300 italic">"{log.notes}"</p>}
+                    {log.status === 'PASSED' && (
+                      <button
+                        type="button"
+                        onClick={() => setQcBillModalData(log)}
+                        className="mt-1 min-h-[38px] w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>View / Print QC Bill {log.qc_certificate_number ? `(${log.qc_certificate_number})` : ''}</span>
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -585,6 +601,7 @@ const QcPassPage = ({ refreshTrigger }) => {
                       <th className="py-2.5 px-3">Status</th>
                       <th className="py-2.5 px-3">Checked By</th>
                       <th className="py-2.5 px-3">Notes</th>
+                      <th className="py-2.5 px-3 text-center">QC Bill</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -606,6 +623,20 @@ const QcPassPage = ({ refreshTrigger }) => {
                         </td>
                         <td className="py-2.5 px-3">{log.checked_by_name || 'Staff'}</td>
                         <td className="py-2.5 px-3 text-slate-500">{log.notes || '—'}</td>
+                        <td className="py-2.5 px-3 text-center">
+                          {log.status === 'PASSED' ? (
+                            <button
+                              type="button"
+                              onClick={() => setQcBillModalData(log)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/50 text-[11px] font-bold cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>{log.qc_certificate_number || 'QC Bill'}</span>
+                            </button>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1189,6 +1220,12 @@ const QcPassPage = ({ refreshTrigger }) => {
           </div>
         </div>
       )}
+      {/* QC Passed Certificate / Bill Modal */}
+      <QcPassedBillModal
+        isOpen={Boolean(qcBillModalData)}
+        onClose={() => setQcBillModalData(null)}
+        orderOrQc={qcBillModalData}
+      />
     </div>
   );
 };

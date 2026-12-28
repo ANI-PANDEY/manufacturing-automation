@@ -156,11 +156,31 @@ const orderSchema = new mongoose.Schema(
       ref: 'Warehouse',
       default: null,
     },
+    requires_qc: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
     pre_dispatch_qc_status: {
       type: String,
-      enum: ['PENDING', 'PASSED', 'FAILED'],
-      default: 'PENDING',
+      enum: ['NOT_REQUIRED', 'PENDING', 'PASSED', 'FAILED'],
+      default: 'NOT_REQUIRED',
       index: true,
+    },
+    qc_certificate_number: {
+      type: String,
+      trim: true,
+      default: '',
+      index: true,
+    },
+    qc_passed_at: {
+      type: Date,
+      default: null,
+    },
+    qc_passed_by_user_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
     },
     pre_dispatch_qc_by: {
       type: String,

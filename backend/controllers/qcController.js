@@ -60,9 +60,9 @@ exports.getPendingPreDispatch = async (req, res) => {
 
     if (!isDbConnected()) {
       const pendingOrders = (store.orders || []).filter(
-        (o) => (!o.pre_dispatch_qc_status || o.pre_dispatch_qc_status === 'PENDING') && o.approvalStatus !== 'REJECTED'
+        (o) => o.requires_qc === true && o.pre_dispatch_qc_status === 'PENDING' && o.approvalStatus !== 'REJECTED'
       );
-      const history = (store.qualityChecks || []).filter((q) => q.qc_type === 'PRE_DISPATCH');
+      const history = (store.qualityChecks || []).filter((q) => q.qc_type === 'PRE_DISPATCH' && q.status !== 'PENDING');
       const returnPendingCount = (store.qualityChecks || []).filter(
         (q) => q.qc_type === 'RETURN' && q.status === 'PENDING'
       ).length;
@@ -78,7 +78,8 @@ exports.getPendingPreDispatch = async (req, res) => {
 
     const orderFilter = {
       ...scope,
-      $or: [{ pre_dispatch_qc_status: 'PENDING' }, { pre_dispatch_qc_status: { $exists: false } }],
+      requires_qc: true,
+      pre_dispatch_qc_status: 'PENDING',
       approvalStatus: { $nin: ['REJECTED', 'CANCELLED'] },
     };
 
@@ -102,7 +103,8 @@ exports.getPendingPreDispatch = async (req, res) => {
         .sort({ orderDate: -1, createdAt: -1 })
         .limit(100)
         .lean(),
-      QualityCheck.find({ ...scope, qc_type: 'PRE_DISPATCH' })
+      QualityCheck.find({ ...scope, qc_type: 'PRE_DISPATCH', status: { $in: ['PASSED', 'FAILED'] } })
+        .populate({ path: 'dispatch_order_id', select: 'orderNumber party items dispatchBranch', populate: { path: 'party', select: 'name phone' } })
         .sort({ created_at: -1 })
         .limit(50)
         .lean(),
@@ -115,7 +117,7 @@ exports.getPendingPreDispatch = async (req, res) => {
       history,
       branches,
       pendingPreDispatchCount: orders.length,
-      pendingReturnCount,
+      pendingReturnCount: returnPendingCount,
     });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
@@ -159,10 +161,19 @@ exports.submitPreDispatchQc = async (req, res) => {
     if (!isDbConnected()) {
       const order = (store.orders || []).find((o) => String(o._id) === String(orderId));
       if (!order) return res.status(404).json({ success: false, message: 'Dispatch order not found.' });
+      const certNo =
+        nextStatus === 'PASSED'
+          ? `QC-${new Date().getFullYear()}-${String((store.qualityChecks || []).filter((q) => q.qc_certificate_number).length + 1).padStart(4, '0')}`
+          : '';
+      order.requires_qc = true;
       order.pre_dispatch_qc_status = nextStatus;
       order.pre_dispatch_qc_by = actorName;
       order.pre_dispatch_qc_at = new Date();
       order.pre_dispatch_qc_notes = String(notes || '').trim();
+      if (nextStatus === 'PASSED') {
+        order.qc_certificate_number = certNo;
+        order.qc_passed_at = new Date();
+      }
       const totalQty = (order.items || []).reduce((s, it) => s + (Number(it.quantity) || 0), 0);
       const qc = {
         _id: `qc_${Date.now()}`,
@@ -175,6 +186,7 @@ exports.submitPreDispatchQc = async (req, res) => {
         good_qty: nextStatus === 'PASSED' ? totalQty : 0,
         wasted_qty: nextStatus === 'FAILED' ? totalQty : 0,
         status: nextStatus,
+        qc_certificate_number: certNo,
         checklist_json: checklistClean,
         notes: String(notes || '').trim(),
         checked_by_name: actorName,
@@ -189,10 +201,186 @@ exports.submitPreDispatchQc = async (req, res) => {
         quantity_delta: 0,
         reference_id: String(qc._id),
         performed_by_name: actorName,
-        notes: `Pre-Dispatch QC ${nextStatus} for ${order.orderNumber}`,
+        notes: `Pre-Dispatch QC ${nextStatus} for ${order.orderNumber}${certNo ? ` (${certNo})` : ''}`,
         timestamp: new Date(),
       });
-      return res.json({ success: true, message: `Pre-Dispatch QC marked ${nextStatus}.`, qc, order });
+      return res.json({ success: true, message: `Pre-Dispatch QC marked ${nextStatus}.`, qc, order, qc_certificate_number: certNo });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(orderId)) {
+      return res.status(400).json({ success: false, message: 'Invalid order ID.' });
+    }
+
+    const runPreDispatchSubmit = async (session = null) => {
+      const order = await Order.findOne({ _id: orderId, ...scope }).populate('party', 'name phone').session(session);
+      if (!order) {
+        throw Object.assign(new Error('Dispatch order not found.'), { statusCode: 404 });
+      }
+
+      let branchDoc = null;
+      if (branch_id && mongoose.Types.ObjectId.isValid(branch_id)) {
+        branchDoc = await Warehouse.findOne({ _id: branch_id, ...scope }).session(session).lean();
+      } else if (order.dispatchBranchId) {
+        branchDoc = await Warehouse.findOne({ _id: order.dispatchBranchId, ...scope }).session(session).lean();
+      }
+
+      const now = new Date();
+      let certNo = order.qc_certificate_number || '';
+      if (nextStatus === 'PASSED' && !certNo) {
+        const year = now.getFullYear();
+        const existingCount = await Order.countDocuments({
+          ...scope,
+          qc_certificate_number: { $regex: `^QC-${year}-` },
+        }).session(session);
+        certNo = `QC-${year}-${String(existingCount + 1).padStart(4, '0')}`;
+      }
+
+      order.requires_qc = true;
+      order.pre_dispatch_qc_status = nextStatus;
+      order.pre_dispatch_qc_by = actorName;
+      order.pre_dispatch_qc_at = now;
+      order.pre_dispatch_qc_notes = String(notes || '').trim();
+      if (nextStatus === 'PASSED') {
+        order.qc_certificate_number = certNo;
+        order.qc_passed_at = now;
+        order.qc_passed_by_user_id = actorId;
+      }
+      await order.save({ session });
+
+      const totalQty = round2((order.items || []).reduce((s, it) => s + (Number(it.quantity) || 0), 0));
+      const firstItem = (order.items || [])[0] || {};
+
+      // Update existing PENDING Pre-Dispatch QC record if one exists, otherwise create
+      let qc = await QualityCheck.findOne({
+        ...scope,
+        qc_type: 'PRE_DISPATCH',
+        dispatch_order_id: order._id,
+        status: 'PENDING',
+      }).session(session);
+
+      if (qc) {
+        qc.branch_id = branchDoc?._id || order.dispatchBranchId || qc.branch_id;
+        qc.branch_name = branchDoc?.name || order.dispatchBranch || qc.branch_name || 'Main Plant';
+        qc.total_qty = totalQty;
+        qc.good_qty = nextStatus === 'PASSED' ? totalQty : 0;
+        qc.wasted_qty = nextStatus === 'FAILED' ? totalQty : 0;
+        qc.status = nextStatus;
+        qc.qc_certificate_number = certNo;
+        qc.checklist_json = checklistClean;
+        qc.notes = String(notes || '').trim();
+        qc.checked_by_user_id = actorId;
+        qc.checked_by_name = actorName;
+        qc.inspected_at = now;
+        await qc.save({ session });
+      } else {
+        const [createdQc] = await QualityCheck.create(
+          [
+            {
+              ...scope,
+              user: actorId,
+              qc_type: 'PRE_DISPATCH',
+              dispatch_order_id: order._id,
+              order_number: order.orderNumber,
+              branch_id: branchDoc?._id || order.dispatchBranchId || null,
+              branch_name: branchDoc?.name || order.dispatchBranch || 'Main Plant',
+              product_id: firstItem.product || null,
+              product_name:
+                order.items?.length > 1
+                  ? `${firstItem.productName || 'Item'} (+${order.items.length - 1} more)`
+                  : firstItem.productName || '',
+              unit: firstItem.unit || 'Units',
+              total_qty: totalQty,
+              good_qty: nextStatus === 'PASSED' ? totalQty : 0,
+              wasted_qty: nextStatus === 'FAILED' ? totalQty : 0,
+              status: nextStatus,
+              qc_certificate_number: certNo,
+              checklist_json: checklistClean,
+              notes: String(notes || '').trim(),
+              checked_by_user_id: actorId,
+              checked_by_name: actorName,
+              inspected_at: now,
+            },
+          ],
+          { session }
+        );
+        qc = createdQc;
+      }
+
+      await InventoryLedger.create(
+        [
+          {
+            ...scope,
+            user: actorId,
+            branch_id: qc.branch_id,
+            branch_name: qc.branch_name,
+            product_id: qc.product_id,
+            product_name: qc.product_name,
+            change_type: 'PRE_DISPATCH_QC',
+            bucket: 'none',
+            quantity_delta: 0,
+            reference_id: String(qc._id),
+            performed_by_user_id: actorId,
+            performed_by_name: actorName,
+            notes: `Pre-Dispatch QC ${nextStatus} for ${order.orderNumber}${certNo ? ` (${certNo})` : ''}${notes ? `: ${notes.trim()}` : ''}`,
+            timestamp: now,
+          },
+        ],
+        { session }
+      );
+
+      return { qc, order, certNo };
+    };
+
+    let result = null;
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        result = await runPreDispatchSubmit(session);
+      });
+    } catch (txErr) {
+      const msg = String(txErr?.message || '');
+      if (msg.includes('Transaction numbers are only allowed') || msg.includes('replica set')) {
+        result = await runPreDispatchSubmit(null);
+      } else {
+        throw txErr;
+      }
+    } finally {
+      await session.endSession();
+    }
+
+    return res.json({
+      success: true,
+      message:
+        nextStatus === 'PASSED'
+          ? `Pre-Dispatch QC Passed! Certificate ${result.certNo} generated.`
+          : `Pre-Dispatch QC failed for #${result.order.orderNumber}.`,
+      qc: result.qc,
+      order: result.order,
+      qc_certificate_number: result.certNo,
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+};
+
+exports.togglePreDispatchQc = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const requiresQc = Boolean(req.body?.requires_qc);
+    const scope = getScopeFilter(req);
+    const actorId = getActorId(req);
+    const actorName = getEffectiveActorName(req.user, req);
+
+    if (!isDbConnected()) {
+      const order = (store.orders || []).find((o) => String(o._id) === String(orderId));
+      if (!order) return res.status(404).json({ success: false, message: 'Order not found.' });
+      order.requires_qc = requiresQc;
+      order.pre_dispatch_qc_status = requiresQc ? 'PENDING' : 'NOT_REQUIRED';
+      return res.json({
+        success: true,
+        message: requiresQc ? 'Order sent to Pre-Dispatch QC queue.' : 'QC marked Not Required for this order.',
+        order,
+      });
     }
 
     if (!mongoose.Types.ObjectId.isValid(orderId)) {
@@ -200,72 +388,47 @@ exports.submitPreDispatchQc = async (req, res) => {
     }
 
     const order = await Order.findOne({ _id: orderId, ...scope });
-    if (!order) {
-      return res.status(404).json({ success: false, message: 'Dispatch order not found.' });
+    if (!order) return res.status(404).json({ success: false, message: 'Order not found.' });
+
+    if (order.dispatched_status === 'DISPATCHED') {
+      return res.status(400).json({ success: false, message: 'Order is already dispatched.' });
     }
 
-    let branchDoc = null;
-    if (branch_id && mongoose.Types.ObjectId.isValid(branch_id)) {
-      branchDoc = await Warehouse.findOne({ _id: branch_id, ...scope }).lean();
-    } else if (order.dispatchBranchId) {
-      branchDoc = await Warehouse.findOne({ _id: order.dispatchBranchId, ...scope }).lean();
-    }
-
-    order.pre_dispatch_qc_status = nextStatus;
-    order.pre_dispatch_qc_by = actorName;
-    order.pre_dispatch_qc_at = new Date();
-    order.pre_dispatch_qc_notes = String(notes || '').trim();
+    order.requires_qc = requiresQc;
+    order.pre_dispatch_qc_status = requiresQc ? 'PENDING' : 'NOT_REQUIRED';
     await order.save();
 
-    const totalQty = round2((order.items || []).reduce((s, it) => s + (Number(it.quantity) || 0), 0));
-    const firstItem = (order.items || [])[0] || {};
-
-    const qc = await QualityCheck.create({
-      ...scope,
-      user: actorId,
-      qc_type: 'PRE_DISPATCH',
-      dispatch_order_id: order._id,
-      order_number: order.orderNumber,
-      branch_id: branchDoc?._id || order.dispatchBranchId || null,
-      branch_name: branchDoc?.name || order.dispatchBranch || 'Main Plant',
-      product_id: firstItem.product || null,
-      product_name:
-        order.items?.length > 1
-          ? `${firstItem.productName || 'Item'} (+${order.items.length - 1} more)`
-          : firstItem.productName || '',
-      unit: firstItem.unit || 'Units',
-      total_qty: totalQty,
-      good_qty: nextStatus === 'PASSED' ? totalQty : 0,
-      wasted_qty: nextStatus === 'FAILED' ? totalQty : 0,
-      status: nextStatus,
-      checklist_json: checklistClean,
-      notes: String(notes || '').trim(),
-      checked_by_user_id: actorId,
-      checked_by_name: actorName,
-      inspected_at: new Date(),
-    });
-
-    await InventoryLedger.create({
-      ...scope,
-      user: actorId,
-      branch_id: qc.branch_id,
-      branch_name: qc.branch_name,
-      product_id: qc.product_id,
-      product_name: qc.product_name,
-      change_type: 'PRE_DISPATCH_QC',
-      bucket: 'none',
-      quantity_delta: 0,
-      reference_id: String(qc._id),
-      performed_by_user_id: actorId,
-      performed_by_name: actorName,
-      notes: `Pre-Dispatch QC ${nextStatus} for ${order.orderNumber}${notes ? `: ${notes.trim()}` : ''}`,
-      timestamp: new Date(),
-    });
+    if (requiresQc) {
+      const existingPending = await QualityCheck.findOne({
+        ...scope,
+        qc_type: 'PRE_DISPATCH',
+        dispatch_order_id: order._id,
+        status: 'PENDING',
+      });
+      if (!existingPending) {
+        const totalQty = round2((order.items || []).reduce((s, it) => s + (Number(it.quantity) || 0), 0));
+        const firstItem = (order.items || [])[0] || {};
+        await QualityCheck.create({
+          ...scope,
+          user: actorId,
+          qc_type: 'PRE_DISPATCH',
+          dispatch_order_id: order._id,
+          order_number: order.orderNumber,
+          branch_id: order.dispatchBranchId || null,
+          branch_name: order.dispatchBranch || 'Main Plant',
+          product_id: firstItem.product || null,
+          product_name: firstItem.productName || '',
+          unit: firstItem.unit || 'Units',
+          total_qty: totalQty,
+          status: 'PENDING',
+          checked_by_name: actorName,
+        });
+      }
+    }
 
     return res.json({
       success: true,
-      message: `Pre-Dispatch QC ${nextStatus === 'PASSED' ? 'passed' : 'failed'} for #${order.orderNumber}.`,
-      qc,
+      message: requiresQc ? 'Order queued for Pre-Dispatch QC.' : 'Pre-Dispatch QC set to Not Required.',
       order,
     });
   } catch (err) {
