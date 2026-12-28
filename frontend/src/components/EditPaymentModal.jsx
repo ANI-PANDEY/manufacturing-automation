@@ -190,7 +190,7 @@ const EditPaymentModal = ({
             <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-700 p-4 rounded-2xl space-y-3">
               <div className="flex items-center space-x-2 text-rose-700 dark:text-rose-300 text-xs font-bold">
                 <ShieldAlert className="w-4 h-4 text-rose-500" />
-                <span>Confirm Payment Deletion (क्या आप सचमुच यह भुगतान हटाना चाहते हैं?)</span>
+                <span>Confirm Payment Deletion</span>
               </div>
               <p className="text-[11px] text-slate-600 dark:text-slate-300">
                 Deleting this payment of {formatCurrency(originalAmount)} will restore the customer's balance by {formatCurrency(originalAmount)}. This action cannot be undone.
@@ -220,7 +220,7 @@ const EditPaymentModal = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                Payment Date (भुगतान तारीख)
+                Payment Date
               </label>
               <div className="relative">
                 <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -236,7 +236,7 @@ const EditPaymentModal = ({
 
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-                Payment Mode (माध्यम)
+                Payment Mode
               </label>
               <select
                 value={paymentMode}
@@ -245,8 +245,8 @@ const EditPaymentModal = ({
               >
                 <option value="BANK_TRANSFER">Bank Transfer (NEFT / RTGS / IMPS)</option>
                 <option value="UPI">UPI (GPay, PhonePe, Paytm)</option>
-                <option value="CASH">Cash (नकद रोकड़)</option>
-                <option value="CHEQUE">Cheque (बैंक चेक)</option>
+                <option value="CASH">Cash</option>
+                <option value="CHEQUE">Cheque</option>
               </select>
             </div>
           </div>
@@ -254,7 +254,7 @@ const EditPaymentModal = ({
           {/* Amount Paid with Live Delta preview */}
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              Payment Amount Received (₹ प्राप्त रकम)
+              Payment Amount Received (₹)
             </label>
             <div className="relative">
               <span className="absolute left-3.5 top-2.5 text-xs font-black text-emerald-600 dark:text-emerald-400">₹</span>
@@ -286,7 +286,7 @@ const EditPaymentModal = ({
           {/* Reference No / UTR */}
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              Reference / UTR / Cheque No. (हवाला / चेक नंबर)
+              Reference / UTR / Cheque No.
             </label>
             <input
               type="text"
@@ -300,7 +300,7 @@ const EditPaymentModal = ({
           {/* Remarks / Notes */}
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
-              Remarks / Notes (टिप्पणी / विवरण)
+              Remarks / Notes
             </label>
             <textarea
               rows={2}

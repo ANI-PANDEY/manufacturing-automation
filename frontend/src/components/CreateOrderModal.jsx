@@ -222,7 +222,7 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onS
                   ? `Editing Order #${editOrder.orderNumber} (Rev ${editOrder.revision_number || 1})`
                   : 'Create Dispatch Invoice'}
               </h3>
-              <p className="text-xs text-slate-300">Itemized billing with Bags (बोरी), Qty/Bag (kg), & auto-stock deduction</p>
+              <p className="text-xs text-slate-300">Itemized billing with Bags, Qty/Bag (kg), & auto-stock deduction</p>
             </div>
           </div>
           <button
@@ -306,7 +306,7 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onS
             <div className="flex items-center justify-between mb-2">
               <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                 <Package className="w-4 h-4 text-sky-500" />
-                <span>Items, Bags (बोरी) & Quantity Breakdown</span>
+                <span>Items, Bags & Quantity Breakdown</span>
               </label>
               <button
                 type="button"
@@ -322,7 +322,7 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onS
               <div className="sm:min-w-[650px]">
                 <div className="hidden sm:grid grid-cols-12 gap-2.5 px-3 py-2 bg-slate-100 dark:bg-slate-800/60 rounded-xl text-[11px] font-extrabold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-2 border border-slate-200 dark:border-slate-700/60">
                   <div className="col-span-3">Item / Product Name</div>
-                  <div className="col-span-2 text-center">Bags / Pcs (बोरी)</div>
+                  <div className="col-span-2 text-center">Bags / Pcs</div>
                   <div className="col-span-2 text-center">Qty / Bag (kg)</div>
                   <div className="col-span-2 text-center">Total Wt / Qty</div>
                   <div className="col-span-2 text-center">Rate (₹)</div>
@@ -352,7 +352,7 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onS
 
                       {/* Bags / Pcs */}
                       <div className="sm:col-span-2">
-                        <label className="block sm:hidden text-[10px] font-bold text-slate-500 uppercase mb-0.5">Bags / Pcs (बोरी)</label>
+                        <label className="block sm:hidden text-[10px] font-bold text-slate-500 uppercase mb-0.5">Bags / Pcs</label>
                         <div className="relative">
                           <input
                             type="number"
@@ -465,7 +465,7 @@ const CreateOrderModal = ({ isOpen, onClose, parties = [], editOrder = null, onS
             <div className="mt-3 flex flex-wrap items-center justify-between px-4 py-2.5 bg-gradient-to-r from-sky-50 to-indigo-50/50 dark:from-sky-950/30 dark:to-indigo-950/20 rounded-2xl border border-sky-200 dark:border-sky-800/50 text-xs">
               <div className="flex items-center space-x-4 flex-wrap gap-y-1">
                 <span className="text-slate-600 dark:text-slate-300 font-medium">
-                  Total Bags: <strong className="text-sky-600 dark:text-sky-400 font-mono text-sm">{totalBags} Bags (बोरी)</strong>
+                  Total Bags: <strong className="text-sky-600 dark:text-sky-400 font-mono text-sm">{totalBags} Bags</strong>
                 </span>
                 <span className="text-slate-400 hidden sm:inline">•</span>
                 <span className="text-slate-600 dark:text-slate-300 font-medium flex items-center gap-1">

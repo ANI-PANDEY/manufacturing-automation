@@ -711,7 +711,7 @@ const HistoricalBillsMigrationGrid = ({
                         setIsEditModalOpen(true);
                       }}
                       className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-xs font-bold transition border border-amber-200 dark:border-amber-800/50"
-                      title="Edit Historical Bill (पुराने बिल में सुधार करें)"
+                      title="Edit Historical Bill"
                     >
                       <Pencil className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                       <span>Edit</span>

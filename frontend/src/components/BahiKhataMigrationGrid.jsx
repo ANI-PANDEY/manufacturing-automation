@@ -214,7 +214,7 @@ const BahiKhataMigrationGrid = ({ onSuccess, onCancel }) => {
               Bahi-Khata Pen-and-Paper Migration Grid
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Enter old notebook/register customers with past opening balances (बकाया हिसाब)
+              Enter old notebook/register customers with past opening balances
             </p>
           </div>
         </div>
@@ -324,8 +324,8 @@ const BahiKhataMigrationGrid = ({ onSuccess, onCancel }) => {
                         : 'border-rose-300 dark:border-rose-700 bg-rose-50/50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-400'
                     }`}
                   >
-                    <option value="TO_RECEIVE">TO_RECEIVE (लेना है / Debit)</option>
-                    <option value="TO_PAY">TO_PAY (देना है / Credit)</option>
+                    <option value="TO_RECEIVE">TO_RECEIVE (Debit)</option>
+                    <option value="TO_PAY">TO_PAY (Credit)</option>
                   </select>
                 </td>
 
@@ -335,8 +335,8 @@ const BahiKhataMigrationGrid = ({ onSuccess, onCancel }) => {
                     onChange={(e) => handleUpdateField(row.id, 'type', e.target.value)}
                     className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold focus:outline-none"
                   >
-                    <option value="CUSTOMER">Customer (ग्राहक)</option>
-                    <option value="VENDOR">Vendor (सप्लायर)</option>
+                    <option value="CUSTOMER">Customer</option>
+                    <option value="VENDOR">Vendor</option>
                     <option value="BOTH">Both</option>
                   </select>
                 </td>

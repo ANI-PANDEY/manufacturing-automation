@@ -22,12 +22,14 @@ import {
 import { inventoryService, operationsService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
 import { useIndustry } from '../context/IndustryContext';
+import { useLanguage } from '../context/LanguageContext';
 import RestockModal from '../components/RestockModal';
 import BulkUploadProductModal from '../components/BulkUploadProductModal';
 import DataMigrationModal from '../components/DataMigrationModal';
 
 const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
   const { activePreset } = useIndustry();
+  const { t } = useLanguage();
 
   const [activeSubTab, setActiveSubTab] = useState('products'); // 'products' or 'raw'
   const [rawMaterials, setRawMaterials] = useState([]);
@@ -261,7 +263,7 @@ const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
             title="Import old stock registers, bahi-khata or Excel sheets"
           >
             <Database className="w-4 h-4 text-white" />
-            <span>Import Old Stock / Excel (पुरानी एंट्री)</span>
+            <span>{t('importOldStockBtn')}</span>
           </button>
 
           <button

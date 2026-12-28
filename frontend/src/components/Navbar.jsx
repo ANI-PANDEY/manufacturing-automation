@@ -592,7 +592,7 @@ const Navbar = ({
                 >
                   <span className="flex items-center gap-2">
                     <KeyRound className="w-4 h-4 text-amber-500" />
-                    <span>Change Password (पासवर्ड बदलें)</span>
+                    <span>{t('changePassword')}</span>
                   </span>
                   <span className="text-[9px] bg-amber-500/20 text-amber-500 px-1.5 py-0.5 rounded font-mono">
                     PIN

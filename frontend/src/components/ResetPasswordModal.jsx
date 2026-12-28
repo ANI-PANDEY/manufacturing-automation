@@ -90,7 +90,7 @@ const ResetPasswordModal = ({ isOpen, onClose }) => {
                 Reset / Change Password
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                पासवर्ड बदलें या नया पासवर्ड सेट करें
+                Reset or Set a New Password
               </p>
             </div>
           </div>
@@ -153,7 +153,7 @@ const ResetPasswordModal = ({ isOpen, onClose }) => {
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                Secret Recovery PIN (सिक्रेट कोड)
+                Secret Recovery PIN
               </label>
               <span className="text-[10px] text-slate-400">Default: 1234</span>
             </div>
@@ -173,7 +173,7 @@ const ResetPasswordModal = ({ isOpen, onClose }) => {
           {/* New Password */}
           <div>
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-              New Password (नया पासवर्ड)
+              New Password
             </label>
             <div className="relative">
               <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />

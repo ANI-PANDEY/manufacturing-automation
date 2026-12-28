@@ -9,6 +9,7 @@ import DataMigrationModal from '../components/DataMigrationModal';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/ToastProvider';
+import { useLanguage } from '../context/LanguageContext';
 
 const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
   const { hasPermission, activeName, activeStaff } = usePermissions();
@@ -20,6 +21,7 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
       (user?.role === 'tenant_admin' && (!user?.memberRole || ['OWNER', 'ADMIN'].includes(activeRole))) ||
       ['OWNER', 'ADMIN'].includes(activeRole);
   const { showToast } = useToast();
+  const { t } = useLanguage();
   const [orders, setOrders] = useState([]);
   const [paymentStatusFilter, setPaymentStatusFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -172,7 +174,7 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
             className="inline-flex items-center space-x-2 bg-white/10 hover:bg-white/20 text-white backdrop-blur-md px-4 py-2.5 rounded-2xl text-xs font-extrabold border border-white/20 transition transform hover:-translate-y-0.5 active:scale-95 shadow-sm"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
-            <span>Import Past Bills / Excel (पुराने बिल)</span>
+            <span>{t('importPastBillsBtn')}</span>
           </button>
 
           <button

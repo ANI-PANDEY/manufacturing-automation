@@ -23,11 +23,13 @@ import {
 } from 'lucide-react';
 import { partyService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
+import { useLanguage } from '../context/LanguageContext';
 import DataMigrationModal from '../components/DataMigrationModal';
 import BahiKhataMigrationGrid from '../components/BahiKhataMigrationGrid';
 import BahiKhataSummaryCard from '../components/BahiKhataSummaryCard';
 
 const PartiesPage = ({ parties = [], onSelectPartyForLedger, onOpenPaymentModal, refreshParties }) => {
+  const { t } = useLanguage();
   // Add Party Modal State
   const [showModal, setShowModal] = useState(false);
   const [name, setName] = useState('');
@@ -76,7 +78,7 @@ const PartiesPage = ({ parties = [], onSelectPartyForLedger, onOpenPaymentModal,
 
     const cleanPhone = phone.replace(/\D/g, '').slice(-10);
     if (phone.trim() && cleanPhone.length !== 10) {
-      setError('कृपया 10 अंकों का मान्य मोबाइल नंबर दर्ज करें (Phone number must be exactly 10 digits)');
+      setError(t('invalidPhone10Digits'));
       return;
     }
 
@@ -175,7 +177,7 @@ const PartiesPage = ({ parties = [], onSelectPartyForLedger, onOpenPaymentModal,
             className="inline-flex items-center space-x-2 bg-gradient-to-r from-amber-500/20 via-orange-500/20 to-amber-500/20 hover:from-amber-500/30 hover:to-orange-500/30 text-amber-200 backdrop-blur-md px-4 py-2.5 rounded-2xl text-xs font-black border border-amber-500/30 transition transform hover:-translate-y-0.5 active:scale-95 shadow-sm"
           >
             <BookOpen className="w-4 h-4 text-amber-400" />
-            <span>📖 Bahi-Khata Migration (रजिस्टर माइग्रेशन)</span>
+            <span>{t('bahiKhataMigrationBtn')}</span>
           </button>
 
           <button
@@ -591,7 +593,7 @@ const PartiesPage = ({ parties = [], onSelectPartyForLedger, onOpenPaymentModal,
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Phone Number (मोबाइल नंबर - 10 Digits)
+                  {t('phoneNumber10Digits')}
                 </label>
                 <div className="relative flex items-center">
                   <span className="absolute left-3 text-xs font-black text-indigo-600 dark:text-indigo-400 select-none border-r border-slate-300 dark:border-slate-700 pr-2">
@@ -607,7 +609,7 @@ const PartiesPage = ({ parties = [], onSelectPartyForLedger, onOpenPaymentModal,
                     className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-mono font-bold rounded-xl pl-14 pr-3.5 py-2.5 focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
-                <p className="text-[10px] text-slate-400 mt-1">10 अंकों से ज्यादा नंबर दर्ज नहीं होगा (Max 10 digits only)</p>
+                <p className="text-[10px] text-slate-400 mt-1">{t('max10DigitsHint')}</p>
               </div>
 
               <div>
@@ -636,7 +638,7 @@ const PartiesPage = ({ parties = [], onSelectPartyForLedger, onOpenPaymentModal,
               <div className="p-3.5 bg-indigo-50/60 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/60 rounded-2xl space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-black text-indigo-900 dark:text-indigo-200">
-                    Previous Manual Balance / पुराना बकाया (Opening Balance)
+                    {t('previousManualBalance')}
                   </span>
                   <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">Bahi Khata / Excel</span>
                 </div>
@@ -657,15 +659,15 @@ const PartiesPage = ({ parties = [], onSelectPartyForLedger, onOpenPaymentModal,
                   </div>
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Balance Type (हिसाब)
+                      {t('balanceType')}
                     </label>
                     <select
                       value={openingBalanceType}
                       onChange={(e) => setOpeningBalanceType(e.target.value)}
                       className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs rounded-xl px-3 py-2 font-bold"
                     >
-                      <option value="RECEIVABLE">Receivable (लेना है - Debit)</option>
-                      <option value="PAYABLE">Payable (देना है - Credit)</option>
+                      <option value="RECEIVABLE">{t('receivableOption')}</option>
+                      <option value="PAYABLE">{t('payableOption')}</option>
                     </select>
                   </div>
                 </div>

@@ -982,7 +982,7 @@ const DataMigrationModal = ({
                   Data Migration & Old Records Import
                 </h2>
                 <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                  पुरानी डेटा एंट्री
+                  Old Data Entry
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -1101,7 +1101,7 @@ const DataMigrationModal = ({
               title="Download pre-formatted Excel template with sample data"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Download Excel Template (सैंपल फॉर्मेट)</span>
+              <span>Download Excel Template</span>
             </button>
           </div>
         </div>
@@ -1392,8 +1392,8 @@ const DataMigrationModal = ({
                                   onChange={(e) => handleUpdateRowField(r.id, 'openingBalanceType', e.target.value)}
                                   className="w-full px-2 py-1 rounded text-[11px] font-bold bg-transparent border border-transparent hover:border-slate-300 dark:hover:border-slate-700 focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 focus:outline-none"
                                 >
-                                  <option value="RECEIVABLE">Receivable (लेना है)</option>
-                                  <option value="PAYABLE">Payable (देना है)</option>
+                                  <option value="RECEIVABLE">Receivable</option>
+                                  <option value="PAYABLE">Payable</option>
                                 </select>
                               </td>
                               <td className="py-1.5 px-2">
@@ -1669,7 +1669,7 @@ const DataMigrationModal = ({
                 ) : (
                   <>
                     <Sparkles className="w-4 h-4" />
-                    <span>Import {validRowCount} Record(s) into Software (दर्ज करें)</span>
+                    <span>Import {validRowCount} Record(s) into Software</span>
                   </>
                 )}
               </button>

@@ -106,7 +106,7 @@ const DashboardPage = ({
                 Migrate Previous Bahi-Khata or Excel Data
               </h3>
               <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                पुरानी डेटा एंट्री
+                {t('oldDataEntryBadge')}
               </span>
             </div>
             <p className="text-xs text-slate-300 mt-0.5">
