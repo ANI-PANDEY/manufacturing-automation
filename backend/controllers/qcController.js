@@ -5,6 +5,7 @@ const Order = require('../models/Order');
 const Product = require('../models/Product');
 const Warehouse = require('../models/Warehouse');
 const WarehouseStock = require('../models/WarehouseStock');
+const DamagedRecord = require('../models/DamagedRecord');
 const store = require('../utils/inMemoryStore');
 const { round2 } = require('../utils/mathUtils');
 const { signProofUrl } = require('../utils/paymentProofUtils');
@@ -19,6 +20,21 @@ const VALID_WASTE_REASONS = new Set([
   'PACKAGING_DEFECT',
   'OTHER',
 ]);
+
+const mapQcReasonToDamagedReason = (qcReason) => {
+  switch (String(qcReason || '').toUpperCase()) {
+    case 'TRANSIT_DAMAGE':
+      return 'Transit Damage';
+    case 'EXPIRED':
+      return 'Expired';
+    case 'PACKAGING_DEFECT':
+      return 'Manufacturing Defect';
+    case 'CUSTOMER_DAMAGE':
+      return 'Handling Loss';
+    default:
+      return 'Other';
+  }
+};
 
 const getScopeFilter = (req) => {
   if (req.userFilter && Object.keys(req.userFilter).length > 0) return req.userFilter;
@@ -637,6 +653,24 @@ exports.inspectReturnQc = async (req, res) => {
     qc.proof_photo_url = proof_photo_url || '';
     qc.checked_by_name = actorName;
     qc.inspected_at = new Date();
+    if (wasted > 0) {
+      store.damagedRecords = store.damagedRecords || [];
+      store.damagedRecords.unshift({
+        _id: `dmg_${Date.now()}`,
+        itemType: 'product',
+        itemId: qc.product_id || null,
+        itemName: qc.product_name || 'Returned Product',
+        warehouseId: branch_id,
+        warehouseName: qc.branch_name || 'Main Plant',
+        quantity: wasted,
+        unit: qc.unit || 'Units',
+        reason: mapQcReasonToDamagedReason(qc.waste_reason),
+        estimatedLoss: 0,
+        deductedFromStock: false,
+        notes: `Return QC (${qc.waste_reason})${qc.order_number ? ` • Order ${qc.order_number}` : ''}${qc.notes ? ` — ${qc.notes}` : ''}`,
+        reportedDate: new Date(),
+      });
+    }
     return res.json({ success: true, message: `Return QC completed (${nextStatus}).`, qc });
   }
 
@@ -770,6 +804,36 @@ exports.inspectReturnQc = async (req, res) => {
     }
     if (ledgerDocs.length > 0) {
       await InventoryLedger.insertMany(ledgerDocs, { session });
+    }
+
+    // Automatically push damaged/wasted items into Damaged Products section with reason
+    if (wasted > 0) {
+      const prodDoc = updatedQc.product_id
+        ? await Product.findOne({ _id: updatedQc.product_id, ...scope }).select('sku unitPrice').session(session).lean()
+        : null;
+      const estimatedLoss = round2(wasted * (Number(prodDoc?.unitPrice) || 0));
+      await DamagedRecord.create(
+        [
+          {
+            ...scope,
+            user: actorId,
+            itemType: 'product',
+            itemId: updatedQc.product_id || null,
+            itemName: updatedQc.product_name || 'Returned Product',
+            sku: prodDoc?.sku || '',
+            warehouseId: branch._id,
+            warehouseName: branch.name,
+            quantity: wasted,
+            unit: updatedQc.unit || 'Units',
+            reason: mapQcReasonToDamagedReason(cleanReason),
+            estimatedLoss,
+            deductedFromStock: false,
+            notes: `Return QC (${cleanReason})${updatedQc.order_number ? ` • Order ${updatedQc.order_number}` : ''}${updatedQc.notes ? ` — ${updatedQc.notes}` : ''}`,
+            reportedDate: new Date(),
+          },
+        ],
+        { session }
+      );
     }
 
     return updatedQc;

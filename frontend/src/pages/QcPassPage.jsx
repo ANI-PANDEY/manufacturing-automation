@@ -63,6 +63,7 @@ const QcPassPage = ({ refreshTrigger }) => {
     notes: '',
     proof_photo_url: '',
     signed_proof_url: '',
+    local_preview_url: '',
   });
   const [uploadingProof, setUploadingProof] = useState(false);
 
@@ -187,6 +188,7 @@ const QcPassPage = ({ refreshTrigger }) => {
       notes: qc.notes || '',
       proof_photo_url: '',
       signed_proof_url: '',
+      local_preview_url: '',
     });
   };
 
@@ -199,12 +201,14 @@ const QcPassPage = ({ refreshTrigger }) => {
     }
     const reader = new FileReader();
     reader.onload = async () => {
+      const localDataUrl = reader.result;
+      setInspectForm((prev) => ({ ...prev, local_preview_url: localDataUrl }));
       try {
         setUploadingProof(true);
         const res = await qcService.uploadProof({
           fileName: file.name,
           mimeType: file.type || 'image/jpeg',
-          dataBase64: reader.result,
+          dataBase64: localDataUrl,
         });
         if (res.data?.success) {
           setInspectForm((prev) => ({
@@ -965,7 +969,12 @@ const QcPassPage = ({ refreshTrigger }) => {
                     inputMode="decimal"
                     required
                     value={inspectForm.wasted_qty}
-                    onChange={(e) => setInspectForm((p) => ({ ...p, wasted_qty: e.target.value }))}
+                    onChange={(e) => {
+                      const w = e.target.value;
+                      const wNum = Number(w);
+                      const autoG = !isNaN(wNum) && w !== '' ? Math.max(0, totalReturnedNum - wNum) : inspectForm.good_qty;
+                      setInspectForm((p) => ({ ...p, wasted_qty: w, good_qty: String(autoG) }));
+                    }}
                     className="w-full min-h-[44px] bg-rose-50/50 dark:bg-rose-950/20 border border-rose-400/50 rounded-xl px-3 py-2 text-sm font-mono font-bold text-slate-900 dark:text-white"
                   />
                 </div>
@@ -1023,9 +1032,9 @@ const QcPassPage = ({ refreshTrigger }) => {
                         className="hidden"
                       />
                     </label>
-                    {inspectForm.signed_proof_url && (
+                    {(inspectForm.local_preview_url || inspectForm.signed_proof_url) && (
                       <img
-                        src={resolveProofSrc(inspectForm.signed_proof_url)}
+                        src={inspectForm.local_preview_url || resolveProofSrc(inspectForm.signed_proof_url)}
                         alt="Damage proof"
                         className="mt-2 h-24 w-24 object-cover rounded-xl border border-slate-200 dark:border-slate-700"
                       />
