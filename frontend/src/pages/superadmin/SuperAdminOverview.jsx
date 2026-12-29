@@ -59,18 +59,11 @@ const SuperAdminOverview = () => {
   const fetchOverview = async () => {
     setLoading(true);
     try {
-      if (isSupabaseConfigured) {
-        const data = await supabaseSuperAdminService.fetchOverview();
-        setKpis(data.kpis);
-        setTenants(data.tenants || []);
-        setPlans(data.plans || []);
-      } else {
-        const res = await superAdminService.getOverview();
-        if (res.data?.success) {
-          setKpis(res.data.kpis);
-          setTenants(res.data.tenants || []);
-          setPlans(res.data.plans || []);
-        }
+      const res = await superAdminService.getOverview();
+      if (res.data?.success) {
+        setKpis(res.data.kpis);
+        setTenants(res.data.tenants || []);
+        setPlans(res.data.plans || []);
       }
     } catch (err) {
       console.error('Error loading Super Admin overview:', err);
@@ -81,15 +74,8 @@ const SuperAdminOverview = () => {
 
   useEffect(() => {
     fetchOverview();
-    if (isSupabaseConfigured) {
-      const unsubscribe = supabaseSuperAdminService.subscribeToRealtime(() => {
-        fetchOverview();
-      });
-      return unsubscribe;
-    } else {
-      const interval = setInterval(fetchOverview, 15000);
-      return () => clearInterval(interval);
-    }
+    const interval = setInterval(fetchOverview, 15000);
+    return () => clearInterval(interval);
   }, []);
 
   const filteredTenants = useMemo(() => {
@@ -120,11 +106,7 @@ const SuperAdminOverview = () => {
 
   const handleImpersonate = async (tenant) => {
     try {
-      if (isSupabaseConfigured) {
-        await supabaseSuperAdminService.logImpersonation(user?.id, tenant);
-      } else {
-        await superAdminService.impersonateTenant(tenant._id);
-      }
+      await superAdminService.impersonateTenant(tenant._id);
     } catch (err) {
       console.warn('Impersonate audit warning:', err.message);
     }
@@ -136,11 +118,7 @@ const SuperAdminOverview = () => {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      if (isSupabaseConfigured) {
-        await supabaseSuperAdminService.deleteTenant(deleteTarget._id || deleteTarget.id, user?.id);
-      } else {
-        await superAdminService.deleteTenant(deleteTarget._id);
-      }
+      await superAdminService.deleteTenant(deleteTarget._id);
       setDeleteTarget(null);
       await fetchOverview();
     } catch (err) {

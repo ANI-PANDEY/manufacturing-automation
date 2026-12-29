@@ -11,13 +11,8 @@ const AuditLogsPage = () => {
   const fetchLogs = async () => {
     setLoading(true);
     try {
-      if (isSupabaseConfigured) {
-        const data = await supabaseSuperAdminService.fetchAllLogs();
-        setLogs(data || []);
-      } else {
-        const res = await superAdminService.getAllLogs();
-        if (res.data?.success) setLogs(res.data.logs || []);
-      }
+      const res = await superAdminService.getAllLogs();
+      if (res.data?.success) setLogs(res.data.logs || []);
     } catch (err) {
       console.error('Error fetching audit logs:', err);
     } finally {

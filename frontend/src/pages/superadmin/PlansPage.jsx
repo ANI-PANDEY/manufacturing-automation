@@ -48,16 +48,10 @@ const PlansPage = () => {
   const fetchData = async () => {
     setLoading(true);
     try {
-      if (isSupabaseConfigured) {
-        const data = await supabaseSuperAdminService.fetchOverview();
-        setPlans(data.plans || []);
-        setTenants(data.tenants || []);
-      } else {
-        const res = await superAdminService.getOverview();
-        if (res.data?.success) {
-          setPlans(res.data.plans || []);
-          setTenants(res.data.tenants || []);
-        }
+      const res = await superAdminService.getOverview();
+      if (res.data?.success) {
+        setPlans(res.data.plans || []);
+        setTenants(res.data.tenants || []);
       }
     } catch (err) {
       console.error('Error fetching plans & analytics:', err);
@@ -84,23 +78,17 @@ const PlansPage = () => {
         max_users: Number(form.max_users),
         features,
       };
-      if (isSupabaseConfigured) {
-        await supabaseSuperAdminService.createPlan(payload);
+      const res = await superAdminService.createPlan(payload);
+      if (res.data?.success) {
         setShowCreate(false);
+        setForm({
+          name: '',
+          price: '',
+          billing_cycle: 'monthly',
+          max_users: 10,
+          featuresText: '',
+        });
         fetchData();
-      } else {
-        const res = await superAdminService.createPlan(payload);
-        if (res.data?.success) {
-          setShowCreate(false);
-          setForm({
-            name: '',
-            price: '',
-            billing_cycle: 'monthly',
-            max_users: 10,
-            featuresText: '',
-          });
-          fetchData();
-        }
       }
     } catch (err) {
       console.error('Error creating plan:', err);

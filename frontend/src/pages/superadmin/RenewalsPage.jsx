@@ -20,26 +20,15 @@ const RenewalsPage = () => {
   const fetchData = async () => {
     setLoading(true);
     try {
-      if (isSupabaseConfigured) {
-        const data = await supabaseSuperAdminService.fetchOverview();
-        const sorted = [...(data.tenants || [])].sort((a, b) => {
+      const res = await superAdminService.getOverview();
+      if (res.data?.success) {
+        const sorted = [...(res.data.tenants || [])].sort((a, b) => {
           const da = a.daysRemaining ?? 9999;
           const db = b.daysRemaining ?? 9999;
           return da - db;
         });
         setTenants(sorted);
-        setPlans(data.plans || []);
-      } else {
-        const res = await superAdminService.getOverview();
-        if (res.data?.success) {
-          const sorted = [...(res.data.tenants || [])].sort((a, b) => {
-            const da = a.daysRemaining ?? 9999;
-            const db = b.daysRemaining ?? 9999;
-            return da - db;
-          });
-          setTenants(sorted);
-          setPlans(res.data.plans || []);
-        }
+        setPlans(res.data.plans || []);
       }
     } catch (err) {
       console.error('Error loading renewals:', err);
@@ -55,11 +44,7 @@ const RenewalsPage = () => {
   const handleRunCron = async () => {
     setLoading(true);
     try {
-      if (isSupabaseConfigured) {
-        await supabaseSuperAdminService.runRenewalCheck();
-      } else {
-        await superAdminService.runRenewalCheck();
-      }
+      await superAdminService.runRenewalCheck();
       await fetchData();
     } catch (err) {
       console.error('Renewal check failed:', err);

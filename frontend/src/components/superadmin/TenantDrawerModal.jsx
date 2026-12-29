@@ -114,14 +114,9 @@ const TenantDrawerModal = ({
   const fetchLogs = async (tenantId) => {
     setLogsLoading(true);
     try {
-      if (isSupabaseConfigured) {
-        const data = await supabaseSuperAdminService.fetchTenantLogs(tenantId);
-        setLogs(data || []);
-      } else {
-        const res = await superAdminService.getTenantLogs(tenantId);
-        if (res.data?.success) {
-          setLogs(res.data.logs || []);
-        }
+      const res = await superAdminService.getTenantLogs(tenantId);
+      if (res.data?.success) {
+        setLogs(res.data.logs || []);
       }
     } catch (err) {
       console.error('Error fetching tenant logs:', err);
@@ -171,18 +166,12 @@ const TenantDrawerModal = ({
         payload.extend_days = Number(renewalForm.extend_days) || 30;
       }
 
-      if (isSupabaseConfigured) {
-        await supabaseSuperAdminService.updateTenantPlanAndRenewal(tenant._id || tenant.id, payload, user?.id);
+      const res = await superAdminService.updateTenantPlan(tenant._id, payload);
+      if (res.data?.success) {
         onSuccess && onSuccess();
         onClose();
       } else {
-        const res = await superAdminService.updateTenantPlan(tenant._id, payload);
-        if (res.data?.success) {
-          onSuccess && onSuccess();
-          onClose();
-        } else {
-          setError(res.data?.message || 'Failed to update plan.');
-        }
+        setError(res.data?.message || 'Failed to update plan.');
       }
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Server error');
@@ -198,16 +187,10 @@ const TenantDrawerModal = ({
     setNotice('');
     try {
       const nextStatus = tenant.status === 'suspended' ? 'active' : 'suspended';
-      if (isSupabaseConfigured) {
-        await supabaseSuperAdminService.updateTenantStatus(tenant._id || tenant.id, nextStatus, user?.id);
+      const res = await superAdminService.updateTenantStatus(tenant._id, nextStatus);
+      if (res.data?.success) {
         onSuccess && onSuccess();
         onClose();
-      } else {
-        const res = await superAdminService.updateTenantStatus(tenant._id, nextStatus);
-        if (res.data?.success) {
-          onSuccess && onSuccess();
-          onClose();
-        }
       }
     } catch (err) {
       setError(err.response?.data?.message || err.message);
@@ -242,18 +225,12 @@ const TenantDrawerModal = ({
     setNotice('');
     setLoading(true);
     try {
-      if (isSupabaseConfigured) {
-        await supabaseSuperAdminService.updateTenantDetails(tenant._id || tenant.id, editForm, user?.id);
+      const res = await superAdminService.updateTenant(tenant._id, editForm);
+      if (res.data?.success) {
         setNotice('Client details updated successfully!');
         onSuccess && onSuccess();
       } else {
-        const res = await superAdminService.updateTenant(tenant._id, editForm);
-        if (res.data?.success) {
-          setNotice('Client details updated successfully!');
-          onSuccess && onSuccess();
-        } else {
-          setError(res.data?.message || 'Failed to update client details.');
-        }
+        setError(res.data?.message || 'Failed to update client details.');
       }
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Failed to update client details.');
@@ -268,13 +245,9 @@ const TenantDrawerModal = ({
     setNotice('');
     setLoading(true);
     try {
-      if (isSupabaseConfigured) {
-        await supabaseSuperAdminService.deleteTenant(tenant._id || tenant.id, user?.id);
-      } else {
-        const res = await superAdminService.deleteTenant(tenant._id);
-        if (!res.data?.success) {
-          throw new Error(res.data?.message || 'Failed to remove manufacturer.');
-        }
+      const res = await superAdminService.deleteTenant(tenant._id);
+      if (!res.data?.success) {
+        throw new Error(res.data?.message || 'Failed to remove manufacturer.');
       }
       setConfirmDelete(false);
       onSuccess && onSuccess();
