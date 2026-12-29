@@ -589,7 +589,12 @@ exports.getBillingOverview = async (req, res) => {
         seatsUsed,
         seatLimit: await resolveEffectiveSeatLimit(orgId),
         monthlyInvoicesUsed,
-        monthlyInvoiceLimit: subscription?.plan_id?.name === 'Enterprise' ? 10000 : subscription?.plan_id?.name === 'Growth' ? 2000 : 500,
+        monthlyInvoiceLimit:
+          subscription?.plan_id?.plan_code === 'CUSTOM'
+            ? 10000
+            : subscription?.plan_id?.plan_code === 'STANDARD'
+            ? 2000
+            : 500,
         daysRemaining,
       },
     });

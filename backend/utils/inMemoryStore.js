@@ -394,7 +394,7 @@ class InMemoryStore {
       {
         _id: 'sub_002',
         tenant_id: 'ten_bharat_002',
-        plan_id: 'plan_growth',
+        plan_id: 'plan_basic',
         amount_paid: 4999,
         start_date: minusDays(26),
         renewal_date: plusDays(4),
@@ -407,7 +407,7 @@ class InMemoryStore {
       {
         _id: 'sub_003',
         tenant_id: 'ten_kaveri_003',
-        plan_id: 'plan_starter',
+        plan_id: 'plan_trial',
         amount_paid: 0,
         start_date: minusDays(5),
         renewal_date: plusDays(9),

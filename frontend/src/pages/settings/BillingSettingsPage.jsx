@@ -344,7 +344,7 @@ const BillingSettingsPage = () => {
                       ? org?.subscription_status === 'TRIAL_EXPIRED'
                         ? 'Trial Expired'
                         : `${usage.daysRemaining} Days Left`
-                      : 'Starter Trial'}
+                      : 'Trial Pack'}
                   </div>
                 ) : (
                   <button
@@ -372,7 +372,7 @@ const BillingSettingsPage = () => {
             </span>
           </div>
           <h2 className="text-2xl font-black text-slate-900 dark:text-white">
-            {subscription?.plan_id?.name || 'Starter'}
+            {subscription?.plan_id?.name || 'Trial Pack'}
           </h2>
           <p className="text-xs text-slate-500 font-mono">
             Renews on{' '}

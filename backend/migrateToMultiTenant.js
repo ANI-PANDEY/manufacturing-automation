@@ -21,7 +21,7 @@ const generateSalt = () => crypto.randomBytes(16).toString('hex');
 
 /**
  * Safe Migration & SaaS Seed Script (Step 2)
- * - Seeds default Subscription Plans (Starter, Growth, Enterprise)
+ * - Seeds 4-Tier Subscription Plans (Trial Pack, Basic Plan, Standard Plan, Custom Build)
  * - Seeds Super Admin user (superadmin@stackpulse.com / superadmin123)
  * - Ensures default Tenant exists for existing admin@stackpulse.com and assigns tenant_id
  *   to all existing manufacturing records so nothing breaks during upgrade.
