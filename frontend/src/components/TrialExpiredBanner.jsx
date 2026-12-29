@@ -8,7 +8,7 @@ const TrialExpiredBanner = ({ onUpgradeClick, onContactClick }) => {
         <div className="flex items-start sm:items-center gap-2.5 text-xs font-extrabold">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0 text-slate-950" />
           <span className="leading-snug">
-            Your 15-day Trial Pack has expired. Upgrade your plan to continue adding or updating data, or contact the Ayom team.
+            Your 15-day Trial Pack has expired. Upgrade your plan to continue adding or updating data, or contact the Aevyom team.
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -26,7 +26,7 @@ const TrialExpiredBanner = ({ onUpgradeClick, onContactClick }) => {
             className="min-h-[44px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white/90 hover:bg-white text-slate-950 text-xs font-black shadow transition cursor-pointer"
           >
             <PhoneCall className="w-3.5 h-3.5 text-rose-600" />
-            <span>Contact Ayom Team</span>
+            <span>Contact Aevyom Team</span>
           </button>
         </div>
       </div>

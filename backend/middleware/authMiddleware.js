@@ -123,7 +123,7 @@ const protect = async (req, res, next) => {
             success: false,
             code: 'TRIAL_EXPIRED',
             subscription_status: 'TRIAL_EXPIRED',
-            message: 'Your 15-day trial has ended. Please upgrade your plan or contact the Ayom team.',
+            message: 'Your 15-day trial has ended. Please upgrade your plan or contact the Aevyom team.',
           });
         }
       }

@@ -336,7 +336,7 @@ const BillingSettingsPage = () => {
                     className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-black cursor-pointer"
                   >
                     <PhoneCall className="w-3.5 h-3.5" />
-                    <span>Contact Ayom Team</span>
+                    <span>Contact Aevyom Team</span>
                   </button>
                 ) : isTrial ? (
                   <div className="min-h-[44px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 text-xs font-bold">
@@ -637,7 +637,7 @@ const BillingSettingsPage = () => {
                           }}
                           className="w-full min-h-[44px] rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-black cursor-pointer"
                         >
-                          Contact Ayom Team
+                          Contact Aevyom Team
                         </button>
                       ) : isTrial ? (
                         <div className="min-h-[44px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 text-xs font-bold">
@@ -667,7 +667,7 @@ const BillingSettingsPage = () => {
         onClose={() => setContactAyomOpen(false)}
         gateInfo={{
           mode: 'CONTACT_AYOM',
-          message: 'Looking for custom modules, unlimited users, or dedicated deployment? Reach out to our Ayom Sales Team.',
+          message: 'Looking for custom modules, unlimited users, or dedicated deployment? Reach out to our Aevyom Sales Team.',
         }}
       />
     </div>

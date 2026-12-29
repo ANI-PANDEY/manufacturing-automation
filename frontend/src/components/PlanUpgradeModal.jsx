@@ -26,7 +26,7 @@ const PlanUpgradeModal = ({ isOpen, onClose, gateInfo, onGoToBilling }) => {
             <div>
               <h3 className="text-base font-black text-slate-900 dark:text-white">
                 {customMode
-                  ? 'Contact Ayom Sales Team'
+                  ? 'Contact Aevyom Sales Team'
                   : isTrialExpired
                   ? '15-Day Trial Pack Expired'
                   : `Unlock ${requiredPlan} Plan Feature`}
@@ -60,7 +60,7 @@ const PlanUpgradeModal = ({ isOpen, onClose, gateInfo, onGoToBilling }) => {
           {(showContactDetails || customMode) && (
             <div className="bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 space-y-2.5">
               <p className="text-[11px] font-black uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-                Ayom / Sahajo Enterprise Desk
+                Aevyom / Sahajo Enterprise Desk
               </p>
               <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
                 <MessageCircle className="w-4 h-4 text-emerald-500 shrink-0" />
@@ -100,7 +100,7 @@ const PlanUpgradeModal = ({ isOpen, onClose, gateInfo, onGoToBilling }) => {
               }`}
             >
               <PhoneCall className="w-4 h-4" />
-              <span>Contact Ayom Team</span>
+              <span>Contact Aevyom Team</span>
             </button>
           </div>
 

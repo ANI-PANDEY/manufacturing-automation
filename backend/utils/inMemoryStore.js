@@ -325,7 +325,7 @@ class InMemoryStore {
         billing_cycle: 'yearly',
         max_users: 999,
         enabled_features: ['DISPATCH', 'PAYMENTS', 'INVENTORY', 'PARTIES', 'REPORTS', 'APPROVALS', 'PAYMENT_PROOF', 'QC_PASS', 'MULTI_BRANCH', 'CUSTOM_WORKFLOWS'],
-        features: ['Custom Modules & Workflows', 'Unlimited / Custom Staff Users', 'Dedicated Ayom Support Team', 'Custom ERP & API Integrations'],
+        features: ['Custom Modules & Workflows', 'Unlimited / Custom Staff Users', 'Dedicated Aevyom Support Team', 'Custom ERP & API Integrations'],
         is_active: true,
       },
     ];

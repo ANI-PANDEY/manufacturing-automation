@@ -629,7 +629,7 @@ exports.activateOrRenewPlan = async (req, res) => {
       plan = plan_id ? await Plan.findById(plan_id) : await Plan.findOne({ plan_code: 'STANDARD' });
       if (!tenant || !plan) return res.status(404).json({ success: false, message: 'Organization or Plan not found' });
       if (plan.plan_code === 'CUSTOM') {
-        return res.status(400).json({ success: false, message: 'Custom Build plans are configured by Sales. Please contact the Ayom Team.' });
+        return res.status(400).json({ success: false, message: 'Custom Build plans are configured by Sales. Please contact the Aevyom Team.' });
       }
       if (plan.plan_code === 'TRIAL') {
         return res.status(400).json({ success: false, message: 'Please select Basic or Standard to upgrade your plan.' });
@@ -708,7 +708,7 @@ exports.activateOrRenewPlan = async (req, res) => {
       tenant = (store.tenants || []).find((t) => String(t._id) === String(orgId));
       plan = (store.plans || []).find((p) => String(p._id) === String(plan_id)) || store.plans[1] || store.plans[0];
       if (plan?.plan_code === 'CUSTOM') {
-        return res.status(400).json({ success: false, message: 'Custom Build plans are configured by Sales. Please contact the Ayom Team.' });
+        return res.status(400).json({ success: false, message: 'Custom Build plans are configured by Sales. Please contact the Aevyom Team.' });
       }
       if (plan?.plan_code === 'TRIAL') {
         return res.status(400).json({ success: false, message: 'Please select Basic or Standard to upgrade your plan.' });

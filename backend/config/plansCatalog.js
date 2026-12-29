@@ -90,7 +90,7 @@ const PLANS_CATALOG = [
     features: [
       'Custom Modules & Workflows',
       'Unlimited / Custom Staff Users',
-      'Dedicated Ayom Support Team',
+      'Dedicated Aevyom Support Team',
       'Custom ERP & API Integrations',
     ],
     is_active: true,

@@ -236,7 +236,7 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
           onContactClick={() =>
             setPlanGateModal({
               mode: 'CONTACT_AYOM',
-              message: 'Contact the Ayom Team to upgrade your plan or request a Custom Build.',
+              message: 'Contact the Aevyom Team to upgrade your plan or request a Custom Build.',
             })
           }
         />
