@@ -23,9 +23,10 @@ export const AuthProvider = ({ children }) => {
     if (!userData) return '/login';
     if (userData.role === 'super_admin') return '/super-admin';
     if (
-      userData.subscriptionAllowed === false ||
-      userData.subscriptionStatus === 'suspended' ||
-      userData.subscriptionStatus === 'expired'
+      userData.subscription_status !== 'TRIAL_EXPIRED' &&
+      (userData.subscriptionAllowed === false ||
+        userData.subscriptionStatus === 'suspended' ||
+        userData.subscriptionStatus === 'expired')
     ) {
       return '/subscription-expired';
     }

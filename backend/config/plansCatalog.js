@@ -1,0 +1,122 @@
+const PLANS_CATALOG = [
+  {
+    plan_code: 'TRIAL',
+    name: 'Trial Pack',
+    price: 0,
+    is_custom_pricing: false,
+    is_popular: false,
+    duration_days: 15,
+    billing_cycle: 'monthly',
+    max_users: 1,
+    enabled_features: ['DISPATCH', 'PAYMENTS', 'INVENTORY', 'PARTIES'],
+    features: [
+      '15-Day Free Trial',
+      'Core Dispatch & Tax Invoices',
+      'Party Ledger (Bahi-Khata)',
+      'Inventory & Raw Materials',
+      '1 User (Owner Only)',
+    ],
+    is_active: true,
+  },
+  {
+    plan_code: 'BASIC',
+    name: 'Basic Plan',
+    price: 3000,
+    is_custom_pricing: false,
+    is_popular: false,
+    duration_days: 30,
+    billing_cycle: 'monthly',
+    max_users: 2,
+    enabled_features: ['DISPATCH', 'PAYMENTS', 'INVENTORY', 'PARTIES', 'REPORTS'],
+    features: [
+      'Core ERP / POS / Inventory',
+      'Dispatch Invoices & GST Bills',
+      'Party Ledger & Passbook Exports',
+      'Up to 2 Staff Users',
+    ],
+    is_active: true,
+  },
+  {
+    plan_code: 'STANDARD',
+    name: 'Standard Plan',
+    price: 5000,
+    is_custom_pricing: false,
+    is_popular: true,
+    duration_days: 30,
+    billing_cycle: 'monthly',
+    max_users: 5,
+    enabled_features: [
+      'DISPATCH',
+      'PAYMENTS',
+      'INVENTORY',
+      'PARTIES',
+      'REPORTS',
+      'APPROVALS',
+      'PAYMENT_PROOF',
+      'QC_PASS',
+      'MULTI_BRANCH',
+    ],
+    features: [
+      'Everything in Basic',
+      'Maker-Checker Approvals Inbox',
+      'Payment Proof Validation (UTR / Slip)',
+      'QC Pass & Return Inspection',
+      'Multi-Branch / Warehouse Stock',
+      'Up to 5 Staff Users',
+    ],
+    is_active: true,
+  },
+  {
+    plan_code: 'CUSTOM',
+    name: 'Custom Build',
+    price: 0,
+    is_custom_pricing: true,
+    is_popular: false,
+    duration_days: 365,
+    billing_cycle: 'yearly',
+    max_users: 999,
+    enabled_features: [
+      'DISPATCH',
+      'PAYMENTS',
+      'INVENTORY',
+      'PARTIES',
+      'REPORTS',
+      'APPROVALS',
+      'PAYMENT_PROOF',
+      'QC_PASS',
+      'MULTI_BRANCH',
+      'CUSTOM_WORKFLOWS',
+    ],
+    features: [
+      'Custom Modules & Workflows',
+      'Unlimited / Custom Staff Users',
+      'Dedicated Ayom Support Team',
+      'Custom ERP & API Integrations',
+    ],
+    is_active: true,
+  },
+];
+
+const getPlanDefaultsByCode = (code) => {
+  const upper = String(code || 'TRIAL').toUpperCase();
+  return PLANS_CATALOG.find((p) => p.plan_code === upper) || PLANS_CATALOG[0];
+};
+
+const FEATURE_REQUIRED_PLAN = {
+  DISPATCH: 'BASIC',
+  PAYMENTS: 'BASIC',
+  INVENTORY: 'BASIC',
+  PARTIES: 'BASIC',
+  REPORTS: 'BASIC',
+  APPROVALS: 'STANDARD',
+  PAYMENT_PROOF: 'STANDARD',
+  QC_PASS: 'STANDARD',
+  MULTI_BRANCH: 'STANDARD',
+  CUSTOM_WORKFLOWS: 'CUSTOM',
+};
+
+module.exports = {
+  PLANS_CATALOG,
+  getPlanDefaultsByCode,
+  FEATURE_REQUIRED_PLAN,
+};

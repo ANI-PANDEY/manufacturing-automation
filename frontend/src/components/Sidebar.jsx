@@ -15,13 +15,22 @@ import {
   Box,
   ShieldCheck,
   ClipboardCheck,
+  Lock,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { usePermissions } from '../hooks/usePermissions';
+import { useAuth } from '../context/AuthContext';
 
-const Sidebar = ({ activeTab, setActiveTab, isCollapsed = false, toggleSidebar }) => {
+const Sidebar = ({ activeTab, setActiveTab, isCollapsed = false, toggleSidebar, onLockedFeatureClick }) => {
   const { t } = useLanguage();
   const { hasAnyPermission, isOwnerOrAdmin } = usePermissions();
+  const { user } = useAuth();
+  const isFeatureUnlocked = (featureKey) => {
+    if (!featureKey || user?.role === 'super_admin' || user?.plan_code === 'CUSTOM') return true;
+    const enabled = user?.enabled_features;
+    if (!Array.isArray(enabled) || enabled.length === 0) return true;
+    return enabled.includes(featureKey);
+  };
 
   const allMenuItems = [
     { id: 'dashboard', label: t('overviewDashboard'), icon: LayoutDashboard, shortcut: 'Alt+1', color: 'text-indigo-400', perms: [] },
@@ -29,11 +38,11 @@ const Sidebar = ({ activeTab, setActiveTab, isCollapsed = false, toggleSidebar }
     { id: 'parties', label: t('partyDirectory'), icon: Users, shortcut: 'Alt+3', color: 'text-sky-400', perms: ['can_create_bill', 'can_receive_payment', 'can_view_reports'] },
     { id: 'orders', label: t('dispatchInvoices'), icon: ShoppingBag, shortcut: 'Alt+4', color: 'text-blue-400', perms: ['can_create_bill', 'can_edit_bill', 'can_delete_bill'] },
     { id: 'inventory', label: t('inventoryStock'), icon: Boxes, shortcut: 'Alt+5', color: 'text-purple-400', perms: ['can_edit_stock'] },
-    { id: 'warehouses', label: t('warehousesStock'), icon: Warehouse, shortcut: 'Alt+7', color: 'text-emerald-400', perms: ['can_edit_stock'] },
+    { id: 'warehouses', label: t('warehousesStock'), icon: Warehouse, shortcut: 'Alt+7', color: 'text-emerald-400', perms: ['can_edit_stock'], planFeature: 'MULTI_BRANCH' },
     { id: 'shipments', label: t('purchaseShipments'), icon: Truck, shortcut: 'Alt+8', color: 'text-cyan-400', perms: ['can_manage_shipments', 'can_edit_stock'] },
     { id: 'damaged', label: t('damagedProducts'), icon: AlertOctagon, shortcut: 'Alt+9', color: 'text-rose-400', perms: ['can_manage_shipments', 'can_edit_stock'] },
-    { id: 'qc', label: t('qcPass') || 'QC Pass', icon: ClipboardCheck, shortcut: 'Alt+Q', color: 'text-emerald-400', perms: ['can_manage_shipments', 'can_edit_stock'] },
-    { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, shortcut: 'Alt+A', color: 'text-amber-400', ownerOnly: true },
+    { id: 'qc', label: t('qcPass') || 'QC Pass', icon: ClipboardCheck, shortcut: 'Alt+Q', color: 'text-emerald-400', perms: ['can_manage_shipments', 'can_edit_stock'], planFeature: 'QC_PASS' },
+    { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, shortcut: 'Alt+A', color: 'text-amber-400', ownerOnly: true, planFeature: 'APPROVALS' },
     { id: 'migration', label: t('oldDataMigration'), icon: Database, badge: 'Excel / Khata', shortcut: 'Alt+6', color: 'text-emerald-400', perms: ['can_edit_stock', 'can_view_reports'] },
   ];
 
@@ -74,14 +83,21 @@ const Sidebar = ({ activeTab, setActiveTab, isCollapsed = false, toggleSidebar }
           {menuItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
+            const locked = !isFeatureUnlocked(item.planFeature);
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => {
+                  if (locked && onLockedFeatureClick) {
+                    onLockedFeatureClick(item.planFeature, 'STANDARD');
+                    return;
+                  }
+                  setActiveTab(item.id);
+                }}
                 title={`${item.label} (${item.shortcut})`}
                 className={`w-full flex items-center ${
-                  isCollapsed ? 'justify-center px-2 py-3' : 'px-3.5 py-2.5'
+                  isCollapsed ? 'justify-center px-2 py-3' : 'justify-between px-3.5 py-2.5'
                 } rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   isActive
                     ? 'bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 text-white shadow-lg shadow-indigo-600/25 border border-indigo-500/50'
@@ -92,6 +108,9 @@ const Sidebar = ({ activeTab, setActiveTab, isCollapsed = false, toggleSidebar }
                   <Icon className={`w-4 h-4 shrink-0 transition-colors ${isActive ? 'text-white' : item.color}`} />
                   {!isCollapsed && <span className="truncate">{item.label}</span>}
                 </div>
+                {!isCollapsed && locked && (
+                  <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" title="Requires Standard Plan" />
+                )}
               </button>
             );
           })}

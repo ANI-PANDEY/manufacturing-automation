@@ -58,6 +58,43 @@ const tenantSchema = new mongoose.Schema(
       enum: ['trial', 'active', 'expiring_soon', 'expired', 'suspended'],
       default: 'trial',
     },
+    plan_code: {
+      type: String,
+      enum: ['TRIAL', 'BASIC', 'STANDARD', 'CUSTOM'],
+      default: 'TRIAL',
+      index: true,
+    },
+    subscription_status: {
+      type: String,
+      enum: ['TRIAL_ACTIVE', 'TRIAL_EXPIRED', 'ACTIVE', 'PAST_DUE', 'CANCELLED'],
+      default: 'TRIAL_ACTIVE',
+      index: true,
+    },
+    trial_started_at: {
+      type: Date,
+      default: Date.now,
+    },
+    trial_ends_at: {
+      type: Date,
+      default: () => new Date(Date.now() + 15 * 86400000),
+    },
+    plan_activated_at: {
+      type: Date,
+      default: null,
+    },
+    plan_expires_at: {
+      type: Date,
+      default: null,
+    },
+    max_users: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
+    enabled_features: {
+      type: [String],
+      default: ['DISPATCH', 'PAYMENTS', 'INVENTORY', 'PARTIES'],
+    },
     require_approval_for_all_payments: {
       type: Boolean,
       default: true,

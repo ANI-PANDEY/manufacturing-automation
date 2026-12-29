@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { uploadPaymentProof } = require('../controllers/approvalController');
+const { requirePlanFeature } = require('../middleware/planMiddleware');
 const {
   getPendingPreDispatch,
   submitPreDispatchQc,
@@ -10,6 +11,8 @@ const {
   inspectReturnQc,
   getReturnsSummary,
 } = require('../controllers/qcController');
+
+router.use(requirePlanFeature('QC_PASS'));
 
 router.get('/pre-dispatch/pending', getPendingPreDispatch);
 router.post('/pre-dispatch/:orderId/submit', submitPreDispatchQc);

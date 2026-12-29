@@ -13,6 +13,25 @@ const subscriptionSchema = new mongoose.Schema(
       ref: 'Plan',
       required: true,
     },
+    plan_code: {
+      type: String,
+      enum: ['TRIAL', 'BASIC', 'STANDARD', 'CUSTOM'],
+      default: 'BASIC',
+    },
+    subscription_status: {
+      type: String,
+      enum: ['TRIAL_ACTIVE', 'TRIAL_EXPIRED', 'ACTIVE', 'PAST_DUE', 'CANCELLED'],
+      default: 'ACTIVE',
+    },
+    max_users: {
+      type: Number,
+      default: 2,
+      min: 1,
+    },
+    enabled_features: {
+      type: [String],
+      default: [],
+    },
     amount_paid: {
       type: Number,
       default: 0,

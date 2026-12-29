@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { requireRole } = require('../middleware/approvalMiddleware');
+const { requirePlanFeature } = require('../middleware/planMiddleware');
 const {
   getApprovals,
   getApprovalSettings,
@@ -9,6 +10,8 @@ const {
   rejectRequest,
   uploadPaymentProof,
 } = require('../controllers/approvalController');
+
+router.use(requirePlanFeature('APPROVALS'));
 
 router.get('/', getApprovals);
 router.get('/pending', getApprovals);

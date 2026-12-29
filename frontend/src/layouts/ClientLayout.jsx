@@ -19,6 +19,8 @@ import AuditLogsSettingsPage from '../pages/settings/AuditLogsSettingsPage';
 import NotificationsPage from '../pages/NotificationsPage';
 import MobileBottomNav from '../components/MobileBottomNav';
 import StaffPinSwitchModal from '../components/StaffPinSwitchModal';
+import TrialExpiredBanner from '../components/TrialExpiredBanner';
+import PlanUpgradeModal from '../components/PlanUpgradeModal';
 
 import ReceivePaymentModal from '../components/ReceivePaymentModal';
 import CreateOrderModal from '../components/CreateOrderModal';
@@ -67,6 +69,15 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
   const [isMigrationModalOpen, setIsMigrationModalOpen] = useState(false);
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const [migrationModule, setMigrationModule] = useState('parties');
+  const [planGateModal, setPlanGateModal] = useState(null);
+
+  useEffect(() => {
+    const onPlanGate = (e) => {
+      setPlanGateModal(e.detail || { code: 'TRIAL_EXPIRED' });
+    };
+    window.addEventListener('erp:plan-gate', onPlanGate);
+    return () => window.removeEventListener('erp:plan-gate', onPlanGate);
+  }, []);
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
     const saved = localStorage.getItem('sidebar_collapsed');
@@ -218,6 +229,19 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
         </div>
       )}
 
+      {/* Persistent 15-Day Trial Expired Banner */}
+      {user?.role !== 'super_admin' && user?.subscription_status === 'TRIAL_EXPIRED' && (
+        <TrialExpiredBanner
+          onUpgradeClick={() => setActiveTab('billing')}
+          onContactClick={() =>
+            setPlanGateModal({
+              mode: 'CONTACT_AYOM',
+              message: 'Contact the Ayom Team to upgrade your plan or request a Custom Build.',
+            })
+          }
+        />
+      )}
+
       {/* Top Header with Theme Switcher & Admin Logout */}
       <Navbar
         darkMode={darkMode}
@@ -242,6 +266,13 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
         <Sidebar
           activeTab={activeTab}
           setActiveTab={setActiveTab}
+          onLockedFeatureClick={(featureKey, requiredPlan) =>
+            setPlanGateModal({
+              code: 'PLAN_UPGRADE_REQUIRED',
+              feature: featureKey,
+              required_plan: requiredPlan,
+            })
+          }
           isCollapsed={isSidebarCollapsed}
           toggleSidebar={toggleSidebar}
         />
@@ -425,6 +456,13 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
       <StaffPinSwitchModal
         isOpen={isPinModalOpen}
         onClose={() => setIsPinModalOpen(false)}
+      />
+
+      <PlanUpgradeModal
+        isOpen={Boolean(planGateModal)}
+        onClose={() => setPlanGateModal(null)}
+        gateInfo={planGateModal}
+        onGoToBilling={() => setActiveTab('billing')}
       />
     </div>
   );

@@ -47,13 +47,21 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Interceptor to catch mid-session subscription lock
+// Interceptor to catch mid-session subscription lock & plan/trial gating
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 403 && error.response?.data?.code === 'SUBSCRIPTION_LOCKED') {
+    const code = error.response?.data?.code;
+    if (error.response?.status === 403 && code === 'SUBSCRIPTION_LOCKED') {
       window.dispatchEvent(
         new CustomEvent('erp:subscription-locked', { detail: error.response.data })
+      );
+    } else if (
+      error.response?.status === 403 &&
+      (code === 'TRIAL_EXPIRED' || code === 'PLAN_UPGRADE_REQUIRED')
+    ) {
+      window.dispatchEvent(
+        new CustomEvent('erp:plan-gate', { detail: error.response.data })
       );
     }
     return Promise.reject(error);

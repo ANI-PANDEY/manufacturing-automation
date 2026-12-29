@@ -349,6 +349,12 @@ exports.login = async (req, res, next) => {
         subscription: tenantAccess.subscription || null,
         subscriptionAllowed: tenantAccess.allowed,
         subscriptionStatus: tenantAccess.status,
+        plan_code: tenantAccess.plan_code || 'TRIAL',
+        subscription_status: tenantAccess.subscription_status || 'TRIAL_ACTIVE',
+        trial_ends_at: tenantAccess.trial_ends_at || null,
+        max_users: tenantAccess.max_users || 1,
+        enabled_features: tenantAccess.enabled_features || [],
+        daysRemaining: tenantAccess.daysRemaining ?? 0,
       },
     });
   } catch (error) {
@@ -410,6 +416,11 @@ exports.register = async (req, res, next) => {
       const Subscription = require('../models/Subscription');
       const AdminAuditLog = require('../models/AdminAuditLog');
 
+      const now = new Date();
+      const trialEndsAt = new Date(now.getTime() + 15 * 86400000);
+      const { getPlanDefaultsByCode } = require('../config/plansCatalog');
+      const trialDefaults = getPlanDefaultsByCode('TRIAL');
+
       tenantObj = await Tenant.create({
         company_name: cleanCompany,
         owner_name: name.trim(),
@@ -419,33 +430,34 @@ exports.register = async (req, res, next) => {
         city_state: cleanCityState,
         gst_number: cleanGstin,
         status: 'trial',
+        plan_code: 'TRIAL',
+        subscription_status: 'TRIAL_ACTIVE',
+        trial_started_at: now,
+        trial_ends_at: trialEndsAt,
+        max_users: trialDefaults.max_users,
+        enabled_features: trialDefaults.enabled_features,
       });
       newTenantId = tenantObj._id;
 
-      let starterPlan = (await Plan.findOne({ name: 'Starter' })) || (await Plan.findOne({}));
-      if (!starterPlan) {
-        starterPlan = await Plan.create({
-          name: 'Starter',
-          price: 1999,
-          billing_cycle: 'monthly',
-          max_users: 5,
-          features: ['Inventory & Raw Materials', 'Dispatch Invoices', 'Party Ledger (Bahi-Khata)'],
-          is_active: true,
-        });
+      let trialPlan = (await Plan.findOne({ plan_code: 'TRIAL' })) || (await Plan.findOne({}));
+      if (!trialPlan) {
+        trialPlan = await Plan.create(trialDefaults);
       }
-      if (starterPlan) {
-        const renewalDate = new Date();
-        renewalDate.setDate(renewalDate.getDate() + 14);
+      if (trialPlan) {
         subObj = await Subscription.create({
           tenant_id: tenantObj._id,
-          plan_id: starterPlan._id,
+          plan_id: trialPlan._id,
+          plan_code: 'TRIAL',
+          subscription_status: 'TRIAL_ACTIVE',
+          max_users: trialDefaults.max_users,
+          enabled_features: trialDefaults.enabled_features,
           amount_paid: 0,
-          start_date: new Date(),
-          renewal_date: renewalDate,
-          grace_period_days: 3,
+          start_date: now,
+          renewal_date: trialEndsAt,
+          grace_period_days: 0,
           payment_status: 'pending',
           payment_mode: 'Other',
-          notes: '14-day self-serve trial',
+          notes: '15-day Trial Pack',
         });
         subObj = await Subscription.findById(subObj._id).populate('plan_id').lean();
       }
@@ -463,7 +475,10 @@ exports.register = async (req, res, next) => {
       });
     } else {
       newTenantId = `ten_${Date.now()}`;
-      const renewalDate = new Date(Date.now() + 14 * 86400000);
+      const now = new Date();
+      const trialEndsAt = new Date(now.getTime() + 15 * 86400000);
+      const { getPlanDefaultsByCode } = require('../config/plansCatalog');
+      const trialDefaults = getPlanDefaultsByCode('TRIAL');
       tenantObj = {
         _id: newTenantId,
         company_name: cleanCompany,
@@ -474,25 +489,35 @@ exports.register = async (req, res, next) => {
         city_state: cleanCityState,
         gst_number: cleanGstin,
         status: 'trial',
-        created_at: new Date(),
+        plan_code: 'TRIAL',
+        subscription_status: 'TRIAL_ACTIVE',
+        trial_started_at: now,
+        trial_ends_at: trialEndsAt,
+        max_users: trialDefaults.max_users,
+        enabled_features: trialDefaults.enabled_features,
+        created_at: now,
       };
       if (Array.isArray(store.tenants)) store.tenants.push(tenantObj);
-      const starterPlan = (store.plans || [])[0] || null;
-      if (starterPlan && Array.isArray(store.subscriptions)) {
+      const trialPlan = (store.plans || []).find((p) => p.plan_code === 'TRIAL') || (store.plans || [])[0] || null;
+      if (trialPlan && Array.isArray(store.subscriptions)) {
         subObj = {
           _id: `sub_${Date.now()}`,
           tenant_id: newTenantId,
-          plan_id: starterPlan._id,
+          plan_id: trialPlan._id,
+          plan_code: 'TRIAL',
+          subscription_status: 'TRIAL_ACTIVE',
+          max_users: trialDefaults.max_users,
+          enabled_features: trialDefaults.enabled_features,
           amount_paid: 0,
-          start_date: new Date(),
-          renewal_date: renewalDate,
-          grace_period_days: 3,
+          start_date: now,
+          renewal_date: trialEndsAt,
+          grace_period_days: 0,
           payment_status: 'pending',
           payment_mode: 'Other',
-          notes: '14-day self-serve trial',
+          notes: '15-day Trial Pack',
         };
         store.subscriptions.push(subObj);
-        subObj = { ...subObj, plan_id: starterPlan };
+        subObj = { ...subObj, plan_id: trialPlan };
       }
     }
 
@@ -709,6 +734,12 @@ exports.getMe = async (req, res, next) => {
         subscription: tenantAccess.subscription || null,
         subscriptionAllowed: tenantAccess.allowed,
         subscriptionStatus: tenantAccess.status,
+        plan_code: tenantAccess.plan_code || 'TRIAL',
+        subscription_status: tenantAccess.subscription_status || 'TRIAL_ACTIVE',
+        trial_ends_at: tenantAccess.trial_ends_at || null,
+        max_users: tenantAccess.max_users || 1,
+        enabled_features: tenantAccess.enabled_features || [],
+        daysRemaining: tenantAccess.daysRemaining ?? 0,
       },
     });
   } catch (error) {

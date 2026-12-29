@@ -124,34 +124,45 @@ const resolveOrgId = async (req) => {
 const resolveEffectiveSeatLimit = async (orgId) => {
   if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
     const [tenant, latestSub] = await Promise.all([
-      Tenant.findById(orgId).select('status').lean(),
+      Tenant.findById(orgId).select('status plan_code subscription_status max_users').lean(),
       Subscription.findOne({ tenant_id: orgId }).sort({ renewal_date: -1 }).populate('plan_id').lean(),
     ]);
+    const isTrialOrBlocked =
+      !tenant ||
+      tenant.plan_code === 'TRIAL' ||
+      tenant.subscription_status === 'TRIAL_ACTIVE' ||
+      tenant.subscription_status === 'TRIAL_EXPIRED' ||
+      tenant.status === 'trial' ||
+      tenant.status === 'expired' ||
+      tenant.status === 'suspended';
+
     const isPaidActive =
+      !isTrialOrBlocked &&
       latestSub &&
-      latestSub.payment_status === 'paid' &&
-      tenant?.status !== 'trial' &&
-      tenant?.status !== 'expired' &&
-      tenant?.status !== 'suspended';
+      latestSub.payment_status === 'paid';
 
     if (!isPaidActive) {
-      return 1; // Unactivated / trial accounts are limited to 1 user (Owner) until plan is activated
+      return 1; // Unactivated / trial accounts are limited to 1 user (Owner) until an eligible plan is activated
     }
-    return (latestSub.plan_id?.max_users || 5) + (latestSub.addon_extra_seats || 0);
+    const baseMax = latestSub.plan_id?.max_users || tenant.max_users || 2;
+    return baseMax + (latestSub.addon_extra_seats || 0);
   }
 
   const tenant = (store.tenants || []).find((t) => String(t._id) === String(orgId));
   const subs = (store.subscriptions || []).filter((s) => String(s.tenant_id) === String(orgId));
   const latestSub = subs[0];
-  const isPaidActive =
-    latestSub &&
-    latestSub.payment_status === 'paid' &&
-    tenant?.status !== 'trial' &&
-    tenant?.status !== 'expired' &&
-    tenant?.status !== 'suspended';
+  const isTrialOrBlocked =
+    !tenant ||
+    tenant.plan_code === 'TRIAL' ||
+    tenant.subscription_status === 'TRIAL_ACTIVE' ||
+    tenant.subscription_status === 'TRIAL_EXPIRED' ||
+    tenant.status === 'trial' ||
+    tenant.status === 'expired' ||
+    tenant.status === 'suspended';
+  const isPaidActive = !isTrialOrBlocked && latestSub && latestSub.payment_status === 'paid';
   if (!isPaidActive) return 1;
   const plan = (store.plans || []).find((p) => String(p._id) === String(latestSub.plan_id));
-  return (plan?.max_users || 5) + (latestSub.addon_extra_seats || 0);
+  return (plan?.max_users || tenant.max_users || 2) + (latestSub.addon_extra_seats || 0);
 };
 
 // ============================================================================
@@ -537,11 +548,13 @@ exports.getBillingOverview = async (req, res) => {
       [tenant, subscription, plans, invoices, seatsUsed, monthlyInvoicesUsed] = await Promise.all([
         Tenant.findById(orgId).lean(),
         Subscription.findOne({ tenant_id: orgId }).sort({ renewal_date: -1 }).populate('plan_id').lean(),
-        Plan.find({ is_active: true }).sort({ price: 1 }).lean(),
+        Plan.find({ is_active: true, plan_code: { $in: ['TRIAL', 'BASIC', 'STANDARD', 'CUSTOM'] } }).lean(),
         SubscriptionInvoice.find({ tenant_id: orgId }).sort({ issued_at: -1 }).lean(),
         OrgMember.countDocuments({ tenant_id: orgId, is_active: true }),
         Order.countDocuments({ tenant_id: orgId, createdAt: { $gte: monthStart } }),
       ]);
+      const orderMap = { TRIAL: 0, BASIC: 1, STANDARD: 2, CUSTOM: 3 };
+      plans.sort((a, b) => (orderMap[a.plan_code] ?? 9) - (orderMap[b.plan_code] ?? 9));
     } else {
       tenant = (store.tenants || []).find((t) => String(t._id) === String(orgId)) || null;
       const subs = (store.subscriptions || [])
@@ -558,8 +571,12 @@ exports.getBillingOverview = async (req, res) => {
       monthlyInvoicesUsed = (store.orders || []).filter((o) => String(o.tenant_id) === String(orgId)).length;
     }
 
-    const daysRemaining = subscription?.renewal_date
-      ? Math.ceil((new Date(subscription.renewal_date).getTime() - Date.now()) / 86400000)
+    const endTarget =
+      tenant?.plan_code === 'TRIAL' && tenant?.trial_ends_at
+        ? tenant.trial_ends_at
+        : subscription?.renewal_date;
+    const daysRemaining = endTarget
+      ? Math.max(0, Math.ceil((new Date(endTarget).getTime() - Date.now()) / 86400000))
       : 0;
 
     return res.json({
@@ -604,8 +621,14 @@ exports.activateOrRenewPlan = async (req, res) => {
 
     if (isDbReady() && mongoose.Types.ObjectId.isValid(orgId)) {
       tenant = await Tenant.findById(orgId);
-      plan = plan_id ? await Plan.findById(plan_id) : await Plan.findOne({});
+      plan = plan_id ? await Plan.findById(plan_id) : await Plan.findOne({ plan_code: 'STANDARD' });
       if (!tenant || !plan) return res.status(404).json({ success: false, message: 'Organization or Plan not found' });
+      if (plan.plan_code === 'CUSTOM') {
+        return res.status(400).json({ success: false, message: 'Custom Build plans are configured by Sales. Please contact the Ayom Team.' });
+      }
+      if (plan.plan_code === 'TRIAL') {
+        return res.status(400).json({ success: false, message: 'Please select Basic or Standard to upgrade your plan.' });
+      }
 
       const basePrice =
         billing_cycle === 'yearly'
@@ -629,6 +652,10 @@ exports.activateOrRenewPlan = async (req, res) => {
       newSub = await Subscription.create({
         tenant_id: orgId,
         plan_id: plan._id,
+        plan_code: plan.plan_code || 'STANDARD',
+        subscription_status: 'ACTIVE',
+        max_users: (plan.max_users || 5) + (Number(addon_extra_seats) || 0),
+        enabled_features: plan.enabled_features || [],
         amount_paid: totalAmount,
         start_date: now,
         renewal_date: renewalDate,
@@ -642,6 +669,12 @@ exports.activateOrRenewPlan = async (req, res) => {
       });
 
       tenant.status = 'active';
+      tenant.plan_code = plan.plan_code || 'STANDARD';
+      tenant.subscription_status = 'ACTIVE';
+      tenant.plan_activated_at = now;
+      tenant.plan_expires_at = renewalDate;
+      tenant.max_users = (plan.max_users || 5) + (Number(addon_extra_seats) || 0);
+      tenant.enabled_features = plan.enabled_features || [];
       await tenant.save();
 
       const invCount = (await SubscriptionInvoice.countDocuments()) + 1;
@@ -668,7 +701,13 @@ exports.activateOrRenewPlan = async (req, res) => {
       });
     } else {
       tenant = (store.tenants || []).find((t) => String(t._id) === String(orgId));
-      plan = (store.plans || []).find((p) => String(p._id) === String(plan_id)) || store.plans[0];
+      plan = (store.plans || []).find((p) => String(p._id) === String(plan_id)) || store.plans[1] || store.plans[0];
+      if (plan?.plan_code === 'CUSTOM') {
+        return res.status(400).json({ success: false, message: 'Custom Build plans are configured by Sales. Please contact the Ayom Team.' });
+      }
+      if (plan?.plan_code === 'TRIAL') {
+        return res.status(400).json({ success: false, message: 'Please select Basic or Standard to upgrade your plan.' });
+      }
       const basePrice = billing_cycle === 'yearly' ? Math.round(Number(plan.price) * 10) : Number(plan.price);
       const subtotal = basePrice + extraSeatPrice;
       const isSameState = (tenant?.state_code || '27') === SAHAJO_STATE_CODE;
@@ -678,10 +717,24 @@ exports.activateOrRenewPlan = async (req, res) => {
       const totalAmount = subtotal + cgst + sgst + igst;
       const renewalDate = new Date(now.getTime() + durationDays * 86400000);
 
+      if (tenant) {
+        tenant.status = 'active';
+        tenant.plan_code = plan.plan_code || 'STANDARD';
+        tenant.subscription_status = 'ACTIVE';
+        tenant.plan_activated_at = now;
+        tenant.plan_expires_at = renewalDate;
+        tenant.max_users = (plan.max_users || 5) + (Number(addon_extra_seats) || 0);
+        tenant.enabled_features = plan.enabled_features || [];
+      }
+
       newSub = {
         _id: `sub_${Date.now()}`,
         tenant_id: String(orgId),
         plan_id: plan._id,
+        plan_code: plan.plan_code || 'STANDARD',
+        subscription_status: 'ACTIVE',
+        max_users: (plan.max_users || 5) + (Number(addon_extra_seats) || 0),
+        enabled_features: plan.enabled_features || [],
         amount_paid: totalAmount,
         start_date: now,
         renewal_date: renewalDate,

@@ -12,6 +12,7 @@ const Order = require('./models/Order');
 const PaymentTransaction = require('./models/PaymentTransaction');
 const Transaction = require('./models/Transaction');
 const HistoricalBill = require('./models/HistoricalBill');
+const { PLANS_CATALOG } = require('./config/plansCatalog');
 
 const hashPassword = (password, salt) =>
   crypto.pbkdf2Sync(password, salt, 1000, 64, 'sha512').toString('hex');
@@ -32,57 +33,38 @@ const migrateToMultiTenant = async () => {
       return;
     }
 
-    // 1. Seed Subscription Plans if empty
-    const planCount = await Plan.countDocuments();
-    let defaultEnterprisePlan = null;
-    if (planCount === 0) {
-      const createdPlans = await Plan.insertMany([
+    // 1. Ensure 4-Tier Subscription Plans exist (TRIAL, BASIC, STANDARD, CUSTOM)
+    for (const tier of PLANS_CATALOG) {
+      await Plan.findOneAndUpdate(
+        { plan_code: tier.plan_code },
         {
-          name: 'Starter',
-          price: 1999,
-          billing_cycle: 'monthly',
-          max_users: 5,
-          features: [
-            'Inventory & Raw Materials',
-            'Dispatch Invoices',
-            'Party Ledger (Bahi-Khata)',
-            'Up to 5 Staff Users',
-          ],
-          is_active: true,
+          $set: {
+            name: tier.name,
+            plan_code: tier.plan_code,
+            price: tier.price,
+            is_custom_pricing: tier.is_custom_pricing,
+            is_popular: tier.is_popular,
+            duration_days: tier.duration_days,
+            billing_cycle: tier.billing_cycle,
+            max_users: tier.max_users,
+            enabled_features: tier.enabled_features,
+            features: tier.features,
+            is_active: true,
+          },
         },
-        {
-          name: 'Growth',
-          price: 4999,
-          billing_cycle: 'monthly',
-          max_users: 20,
-          features: [
-            'Everything in Starter',
-            'Historical Bill Migration',
-            'PDF & Excel Exports',
-            'WhatsApp Billing Alerts',
-            'Up to 20 Staff Users',
-          ],
-          is_active: true,
-        },
-        {
-          name: 'Enterprise',
-          price: 9999,
-          billing_cycle: 'monthly',
-          max_users: 100,
-          features: [
-            'Unlimited Parties & Invoices',
-            'Multi-Branch Support',
-            'Priority Dedicated Support',
-            'Custom ERP Integrations',
-          ],
-          is_active: true,
-        },
-      ]);
-      defaultEnterprisePlan = createdPlans.find((p) => p.name === 'Enterprise') || createdPlans[0];
-      console.log('[SaaS Migration]: Seeded 3 default subscription plans (Starter, Growth, Enterprise).');
-    } else {
-      defaultEnterprisePlan = (await Plan.findOne({ name: 'Enterprise' })) || (await Plan.findOne({}));
+        { upsert: true, new: true }
+      );
     }
+    // Deactivate legacy Starter/Growth/Enterprise plans if present so only the 4 canonical tiers appear
+    await Plan.updateMany(
+      { plan_code: { $exists: false } },
+      { $set: { is_active: false } }
+    );
+    const defaultEnterprisePlan =
+      (await Plan.findOne({ plan_code: 'STANDARD' })) ||
+      (await Plan.findOne({ plan_code: 'CUSTOM' })) ||
+      (await Plan.findOne({}));
+    console.log('[SaaS Migration]: Synced 4-tier subscription plans (TRIAL, BASIC, STANDARD, CUSTOM).');
 
     // 2. Ensure Super Admin account exists (migrate legacy @stackpulse.com if present)
     let superAdmin = await User.findOne({ email: 'superadmin@sahajo.com' });

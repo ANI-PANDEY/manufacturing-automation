@@ -8,10 +8,29 @@ const planSchema = new mongoose.Schema(
       unique: true,
       trim: true,
     },
+    plan_code: {
+      type: String,
+      enum: ['TRIAL', 'BASIC', 'STANDARD', 'CUSTOM'],
+      default: 'BASIC',
+      index: true,
+    },
     price: {
       type: Number,
       required: [true, 'Plan price (INR) is required'],
       min: 0,
+    },
+    is_custom_pricing: {
+      type: Boolean,
+      default: false,
+    },
+    is_popular: {
+      type: Boolean,
+      default: false,
+    },
+    duration_days: {
+      type: Number,
+      default: 30,
+      min: 1,
     },
     billing_cycle: {
       type: String,
@@ -22,6 +41,10 @@ const planSchema = new mongoose.Schema(
       type: Number,
       default: 5,
       min: 1,
+    },
+    enabled_features: {
+      type: [String],
+      default: [],
     },
     features: {
       type: [String],

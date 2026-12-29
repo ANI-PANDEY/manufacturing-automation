@@ -90,9 +90,18 @@ const protect = async (req, res, next) => {
 
     req.tenantId = activeTenantId;
 
-    // Enforce subscription lock for non-super-admin users (allow /api/auth/me so frontend can read status)
+    // Enforce subscription lock & 15-day Trial Expiry soft-lock (allow /api/auth and GETs on TRIAL_EXPIRED)
     if (role !== 'super_admin' && activeTenantId && !req.originalUrl.startsWith('/api/auth')) {
       const access = await checkTenantAccessStatus(activeTenantId);
+      req.tenantPlan = {
+        plan_code: access.plan_code || 'TRIAL',
+        subscription_status: access.subscription_status || 'TRIAL_ACTIVE',
+        max_users: access.max_users || 1,
+        enabled_features: access.enabled_features || [],
+        trial_ends_at: access.trial_ends_at || null,
+        daysRemaining: access.daysRemaining ?? 0,
+      };
+
       if (!access.allowed) {
         return res.status(403).json({
           success: false,
@@ -105,6 +114,18 @@ const protect = async (req, res, next) => {
           tenant: access.tenant,
           subscription: access.subscription,
         });
+      }
+
+      // Soft-lock when 15-day Trial Pack has expired: allow GET (read-only) + billing upgrade, block mutating actions
+      if (access.subscription_status === 'TRIAL_EXPIRED' && req.method !== 'GET') {
+        if (!req.originalUrl.startsWith('/api/org/billing')) {
+          return res.status(403).json({
+            success: false,
+            code: 'TRIAL_EXPIRED',
+            subscription_status: 'TRIAL_EXPIRED',
+            message: 'Your 15-day trial has ended. Please upgrade your plan or contact the Ayom team.',
+          });
+        }
       }
     }
 

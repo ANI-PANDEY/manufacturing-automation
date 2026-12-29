@@ -67,6 +67,7 @@ const App = () => {
   const isSuperAdmin = user?.role === 'super_admin';
   const isLocked =
     !isSuperAdmin &&
+    user?.subscription_status !== 'TRIAL_EXPIRED' &&
     (user?.subscriptionAllowed === false ||
       user?.subscriptionStatus === 'suspended' ||
       user?.subscriptionStatus === 'expired');
