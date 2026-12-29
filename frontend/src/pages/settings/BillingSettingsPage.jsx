@@ -307,8 +307,8 @@ const BillingSettingsPage = () => {
                       <p className="text-[11px] text-slate-500">15 Days Duration</p>
                     </div>
                   ) : (
-                    <p className="text-2xl font-black text-indigo-600 dark:text-indigo-400">
-                      {formatCurrency(price)}
+                    <p className="flex flex-wrap items-baseline gap-1 text-xl xl:text-2xl font-black text-indigo-600 dark:text-indigo-400">
+                      <span>{formatCurrency(price)}</span>
                       <span className="text-[11px] font-normal text-slate-500">/{billingCycle}</span>
                     </p>
                   )}
@@ -532,8 +532,8 @@ const BillingSettingsPage = () => {
 
       {/* Upgrade / Renewal Modal */}
       {upgradeOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn">
-          <div className="w-full max-w-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-fadeIn">
+          <div className="w-full max-w-6xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
             <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-950">
               <div>
                 <h3 className="text-sm font-black text-slate-900 dark:text-white">
@@ -609,8 +609,8 @@ const BillingSettingsPage = () => {
                         ) : isTrial ? (
                           <p className="text-xl font-black text-emerald-600 dark:text-emerald-400">Free • 15 Days</p>
                         ) : (
-                          <p className="text-2xl font-black text-indigo-600 dark:text-indigo-400">
-                            {formatCurrency(price)}
+                          <p className="flex flex-wrap items-baseline gap-1 text-xl xl:text-2xl font-black text-indigo-600 dark:text-indigo-400">
+                            <span>{formatCurrency(price)}</span>
                             <span className="text-[11px] font-normal text-slate-500">/{billingCycle}</span>
                           </p>
                         )}
