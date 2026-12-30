@@ -37,6 +37,12 @@ const writeAuditLog = async ({ admin, tenantId, action, details }) => {
   }
 };
 
+const SUPER_ADMIN_PLAN_ORDER = { TRIAL: 0, BASIC: 1, CUSTOM: 2 };
+const filterSuperAdminPlans = (plans = []) =>
+  plans
+    .filter((p) => ['TRIAL', 'BASIC', 'CUSTOM'].includes(p.plan_code) && p.is_active !== false)
+    .sort((a, b) => (SUPER_ADMIN_PLAN_ORDER[a.plan_code] ?? 9) - (SUPER_ADMIN_PLAN_ORDER[b.plan_code] ?? 9));
+
 /**
  * Helper: Build enriched tenant rows with latest subscription, plan, and daysRemaining
  */
@@ -110,7 +116,7 @@ const buildEnrichedTenants = async () => {
     };
   });
 
-  return { enriched, subs, plans };
+  return { enriched, subs, plans: filterSuperAdminPlans(plans) };
 };
 
 /**
@@ -608,7 +614,8 @@ exports.getAllAuditLogs = async (req, res) => {
  */
 exports.getPlans = async (req, res) => {
   try {
-    const plans = isDbReady() ? await Plan.find({}).sort({ price: 1 }).lean() : store.plans || [];
+    const rawPlans = isDbReady() ? await Plan.find({}).lean() : store.plans || [];
+    const plans = filterSuperAdminPlans(rawPlans);
     return res.json({ success: true, plans });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
