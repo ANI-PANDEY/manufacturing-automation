@@ -30,6 +30,7 @@ import {
   AlertOctagon,
   Box,
   ShieldCheck,
+  Settings,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -60,6 +61,7 @@ const Navbar = ({
   const { hasAnyPermission, isOwnerOrAdmin } = usePermissions();
 
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const [isSettingsExpanded, setIsSettingsExpanded] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const dropdownRef = useRef(null);
 
@@ -320,30 +322,6 @@ const Navbar = ({
                         </span>
                       </button>
 
-                      {/* Customize Enterprise Title */}
-                      <button
-                        onClick={() => {
-                          setIsProfileMenuOpen(false);
-                          onOpenEditEnterpriseModal();
-                        }}
-                        className="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
-                      >
-                        <Building2 className="w-4 h-4 text-slate-400" />
-                        <span>Edit Enterprise Title</span>
-                      </button>
-
-                      {/* Switch Industry Preset */}
-                      <button
-                        onClick={() => {
-                          setIsProfileMenuOpen(false);
-                          onOpenIndustryModal();
-                        }}
-                        className="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
-                      >
-                        <Sliders className="w-4 h-4 text-slate-400" />
-                        <span>Switch Industry Preset</span>
-                      </button>
-
                       {/* Quick Switch Staff PIN */}
                       {onOpenPinModal && (
                         <button
@@ -358,58 +336,101 @@ const Navbar = ({
                         </button>
                       )}
 
-                      {/* Enterprise Settings Links */}
-                      <div className="pt-1 mt-1 border-t border-slate-100 dark:border-slate-800 space-y-1">
-                        <button
-                          onClick={() => {
-                            setIsProfileMenuOpen(false);
-                            setActiveTab && setActiveTab('team');
-                          }}
-                          className="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
-                        >
-                          <Users className="w-4 h-4 text-sky-500" />
-                          <span>Team & Staff RBAC</span>
-                        </button>
+                      {/* Owner-Only Settings Gear Menu */}
+                      {isOwnerOrAdmin && (
+                        <div className="pt-1 mt-1 border-t border-slate-100 dark:border-slate-800 space-y-1">
+                          <button
+                            type="button"
+                            onClick={() => setIsSettingsExpanded((prev) => !prev)}
+                            className="w-full flex items-center justify-between p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
+                          >
+                            <div className="flex items-center space-x-2">
+                              <Settings className="w-4 h-4 text-indigo-500" />
+                              <span>Settings</span>
+                            </div>
+                            <ChevronDown
+                              className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+                                isSettingsExpanded ? 'rotate-180' : ''
+                              }`}
+                            />
+                          </button>
 
-                        <button
-                          onClick={() => {
-                            setIsProfileMenuOpen(false);
-                            setActiveTab && setActiveTab('billing');
-                          }}
-                          className="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
-                        >
-                          <CreditCard className="w-4 h-4 text-emerald-500" />
-                          <span>Plan, Renewal & GST Billing</span>
-                        </button>
+                          {isSettingsExpanded && (
+                            <div className="pl-3 ml-2 border-l border-slate-200 dark:border-slate-800 space-y-1">
+                              <button
+                                onClick={() => {
+                                  setIsProfileMenuOpen(false);
+                                  onOpenEditEnterpriseModal();
+                                }}
+                                className="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
+                              >
+                                <Building2 className="w-4 h-4 text-slate-400" />
+                                <span>Edit Enterprise Title</span>
+                              </button>
 
-                        <button
-                          onClick={() => {
-                            setIsProfileMenuOpen(false);
-                            setActiveTab && setActiveTab('audit-logs');
-                          }}
-                          className="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
-                        >
-                          <ScrollText className="w-4 h-4 text-purple-500" />
-                          <span>Audit Logs</span>
-                        </button>
-                      </div>
+                              <button
+                                onClick={() => {
+                                  setIsProfileMenuOpen(false);
+                                  onOpenIndustryModal();
+                                }}
+                                className="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
+                              >
+                                <Sliders className="w-4 h-4 text-slate-400" />
+                                <span>Switch Industry Preset</span>
+                              </button>
 
-                      {/* Reset / Change Password */}
-                      <button
-                        onClick={() => {
-                          setIsProfileMenuOpen(false);
-                          onOpenResetPasswordModal && onOpenResetPasswordModal();
-                        }}
-                        className="w-full flex items-center justify-between p-2 rounded-xl hover:bg-amber-500/10 transition text-left cursor-pointer text-amber-600 dark:text-amber-400"
-                      >
-                        <div className="flex items-center space-x-2">
-                          <KeyRound className="w-4 h-4 text-amber-500" />
-                          <span className="font-semibold text-xs">Reset / Change Password</span>
+                              <button
+                                onClick={() => {
+                                  setIsProfileMenuOpen(false);
+                                  setActiveTab && setActiveTab('team');
+                                }}
+                                className="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
+                              >
+                                <Users className="w-4 h-4 text-sky-500" />
+                                <span>Team & Staff RBAC</span>
+                              </button>
+
+                              <button
+                                onClick={() => {
+                                  setIsProfileMenuOpen(false);
+                                  setActiveTab && setActiveTab('billing');
+                                }}
+                                className="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
+                              >
+                                <CreditCard className="w-4 h-4 text-emerald-500" />
+                                <span>Plan, Renewal & GST Billing</span>
+                              </button>
+
+                              <button
+                                onClick={() => {
+                                  setIsProfileMenuOpen(false);
+                                  setActiveTab && setActiveTab('audit-logs');
+                                }}
+                                className="w-full flex items-center space-x-2 p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left cursor-pointer"
+                              >
+                                <ScrollText className="w-4 h-4 text-purple-500" />
+                                <span>Audit Logs</span>
+                              </button>
+
+                              <button
+                                onClick={() => {
+                                  setIsProfileMenuOpen(false);
+                                  onOpenResetPasswordModal && onOpenResetPasswordModal();
+                                }}
+                                className="w-full flex items-center justify-between p-2 rounded-xl hover:bg-amber-500/10 transition text-left cursor-pointer text-amber-600 dark:text-amber-400"
+                              >
+                                <div className="flex items-center space-x-2">
+                                  <KeyRound className="w-4 h-4 text-amber-500" />
+                                  <span className="font-semibold text-xs">Reset / Change Password</span>
+                                </div>
+                                <span className="text-[9px] bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold px-1.5 py-0.5 rounded font-mono">
+                                  PIN
+                                </span>
+                              </button>
+                            </div>
+                          )}
                         </div>
-                        <span className="text-[9px] bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold px-1.5 py-0.5 rounded font-mono">
-                          PIN
-                        </span>
-                      </button>
+                      )}
                     </div>
 
                     {/* Logout Button */}
@@ -548,57 +569,60 @@ const Navbar = ({
                 </button>
               </div>
 
-              {/* Enterprise Settings */}
-              <div className="space-y-2">
-                <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-2 px-2">
-                  Enterprise Config
-                </p>
-                <button
-                  onClick={() => {
-                    setIsMobileDrawerOpen(false);
-                    onOpenEditEnterpriseModal();
-                  }}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
-                >
-                  <span className="flex items-center gap-2">
-                    <Building2 className="w-4 h-4 text-slate-400" />
-                    <span>Company Name</span>
-                  </span>
-                  <Edit3 className="w-3.5 h-3.5 text-indigo-400" />
-                </button>
+              {/* Enterprise Settings (Owner Only) */}
+              {isOwnerOrAdmin && (
+                <div className="space-y-2">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-2 px-2 flex items-center gap-1.5">
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>Settings</span>
+                  </p>
+                  <button
+                    onClick={() => {
+                      setIsMobileDrawerOpen(false);
+                      onOpenEditEnterpriseModal();
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Building2 className="w-4 h-4 text-slate-400" />
+                      <span>Company Name</span>
+                    </span>
+                    <Edit3 className="w-3.5 h-3.5 text-indigo-400" />
+                  </button>
 
-                <button
-                  onClick={() => {
-                    setIsMobileDrawerOpen(false);
-                    onOpenIndustryModal();
-                  }}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
-                >
-                  <span className="flex items-center gap-2">
-                    <Sliders className="w-4 h-4 text-slate-400" />
-                    <span>Industry Preset</span>
-                  </span>
-                  <span className="text-[9px] bg-indigo-500/20 text-indigo-400 px-1.5 py-0.5 rounded font-mono">
-                    {activePreset.badge}
-                  </span>
-                </button>
+                  <button
+                    onClick={() => {
+                      setIsMobileDrawerOpen(false);
+                      onOpenIndustryModal();
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Sliders className="w-4 h-4 text-slate-400" />
+                      <span>Industry Preset</span>
+                    </span>
+                    <span className="text-[9px] bg-indigo-500/20 text-indigo-400 px-1.5 py-0.5 rounded font-mono">
+                      {activePreset.badge}
+                    </span>
+                  </button>
 
-                <button
-                  onClick={() => {
-                    setIsMobileDrawerOpen(false);
-                    onOpenResetPasswordModal && onOpenResetPasswordModal();
-                  }}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20"
-                >
-                  <span className="flex items-center gap-2">
-                    <KeyRound className="w-4 h-4 text-amber-500" />
-                    <span>{t('changePassword')}</span>
-                  </span>
-                  <span className="text-[9px] bg-amber-500/20 text-amber-500 px-1.5 py-0.5 rounded font-mono">
-                    PIN
-                  </span>
-                </button>
-              </div>
+                  <button
+                    onClick={() => {
+                      setIsMobileDrawerOpen(false);
+                      onOpenResetPasswordModal && onOpenResetPasswordModal();
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20"
+                  >
+                    <span className="flex items-center gap-2">
+                      <KeyRound className="w-4 h-4 text-amber-500" />
+                      <span>{t('changePassword')}</span>
+                    </span>
+                    <span className="text-[9px] bg-amber-500/20 text-amber-500 px-1.5 py-0.5 rounded font-mono">
+                      PIN
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Drawer Footer: Theme, Lang, Logout */}
