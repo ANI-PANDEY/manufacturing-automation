@@ -37,10 +37,10 @@ const writeAuditLog = async ({ admin, tenantId, action, details }) => {
   }
 };
 
-const SUPER_ADMIN_PLAN_ORDER = { TRIAL: 0, BASIC: 1, CUSTOM: 2 };
+const SUPER_ADMIN_PLAN_ORDER = { TRIAL: 0, BASIC: 1, STANDARD: 2, CUSTOM: 3 };
 const filterSuperAdminPlans = (plans = []) =>
   plans
-    .filter((p) => ['TRIAL', 'BASIC', 'CUSTOM'].includes(p.plan_code) && p.is_active !== false)
+    .filter((p) => ['TRIAL', 'BASIC', 'STANDARD', 'CUSTOM'].includes(p.plan_code) && p.is_active !== false)
     .sort((a, b) => (SUPER_ADMIN_PLAN_ORDER[a.plan_code] ?? 9) - (SUPER_ADMIN_PLAN_ORDER[b.plan_code] ?? 9));
 
 /**
