@@ -21,6 +21,8 @@ import MobileBottomNav from '../components/MobileBottomNav';
 import StaffPinSwitchModal from '../components/StaffPinSwitchModal';
 import TrialExpiredBanner from '../components/TrialExpiredBanner';
 import PlanUpgradeModal from '../components/PlanUpgradeModal';
+import AiCopilotWidget from '../components/AiCopilotWidget';
+import AiBillOcrModal from '../components/AiBillOcrModal';
 
 import ReceivePaymentModal from '../components/ReceivePaymentModal';
 import CreateOrderModal from '../components/CreateOrderModal';
@@ -70,6 +72,10 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const [migrationModule, setMigrationModule] = useState('parties');
   const [planGateModal, setPlanGateModal] = useState(null);
+  const [isAiOpen, setIsAiOpen] = useState(false);
+  const [aiInitialQuery, setAiInitialQuery] = useState('');
+  const [isOcrModalOpen, setIsOcrModalOpen] = useState(false);
+  const [ocrInwardPrefill, setOcrInwardPrefill] = useState(null);
 
   useEffect(() => {
     const onPlanGate = (e) => {
@@ -287,6 +293,10 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
         isSidebarCollapsed={isSidebarCollapsed}
         toggleSidebar={toggleSidebar}
         pendingApprovalsCount={pendingApprovalsCount}
+        onOpenAiSearch={(q) => {
+          setAiInitialQuery(q);
+          setIsAiOpen(true);
+        }}
       />
 
       <div className="flex flex-1 overflow-hidden w-full">
@@ -294,6 +304,7 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
         <Sidebar
           activeTab={activeTab}
           setActiveTab={setActiveTab}
+          onOpenAiCopilot={() => setIsAiOpen(true)}
           onLockedFeatureClick={(featureKey, requiredPlan) =>
             setPlanGateModal({
               code: 'PLAN_UPGRADE_REQUIRED',
@@ -351,6 +362,7 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
                 onOpenPaymentModal={handleOpenPaymentModal}
                 onOpenOrderModal={() => setIsOrderModalOpen(true)}
                 onOpenInwardModal={() => setIsInwardModalOpen(true)}
+                onOpenOcrModal={() => setIsOcrModalOpen(true)}
                 onOpenMigrationModal={handleOpenMigrationModal}
                 refreshTrigger={refreshTrigger}
                 pendingApprovalsCount={pendingApprovalsCount}
@@ -453,8 +465,13 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
 
       <InwardMaterialModal
         isOpen={isInwardModalOpen}
-        onClose={() => setIsInwardModalOpen(false)}
+        onClose={() => {
+          setIsInwardModalOpen(false);
+          setOcrInwardPrefill(null);
+        }}
         parties={parties}
+        ocrInitialData={ocrInwardPrefill}
+        onOpenOcrModal={() => setIsOcrModalOpen(true)}
         onSuccess={handleTriggerRefresh}
       />
 
@@ -491,6 +508,35 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
         onClose={() => setPlanGateModal(null)}
         gateInfo={planGateModal}
         onGoToBilling={() => setActiveTab('billing')}
+      />
+
+      <AiCopilotWidget
+        isOpen={isAiOpen}
+        onToggle={() => setIsAiOpen((prev) => !prev)}
+        onClose={() => setIsAiOpen(false)}
+        initialQuery={aiInitialQuery}
+        onClearInitialQuery={() => setAiInitialQuery('')}
+        onNavigateTab={(tab) => {
+          setActiveTab(tab);
+          setIsAiOpen(false);
+        }}
+        onOpenOcrModal={() => setIsOcrModalOpen(true)}
+        onUpgradeRequired={(featureKey, requiredPlan) =>
+          setPlanGateModal({
+            code: 'PLAN_UPGRADE_REQUIRED',
+            feature: featureKey,
+            required_plan: requiredPlan,
+          })
+        }
+      />
+
+      <AiBillOcrModal
+        isOpen={isOcrModalOpen}
+        onClose={() => setIsOcrModalOpen(false)}
+        onConfirmImport={(extracted) => {
+          setOcrInwardPrefill(extracted);
+          setIsInwardModalOpen(true);
+        }}
       />
     </div>
   );

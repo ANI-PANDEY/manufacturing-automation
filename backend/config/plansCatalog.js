@@ -55,6 +55,8 @@ const PLANS_CATALOG = [
       'PAYMENT_PROOF',
       'QC_PASS',
       'MULTI_BRANCH',
+      'AI_COPILOT',
+      'AI_OCR',
     ],
     features: [
       'Everything in Basic',
@@ -86,6 +88,8 @@ const PLANS_CATALOG = [
       'QC_PASS',
       'MULTI_BRANCH',
       'CUSTOM_WORKFLOWS',
+      'AI_COPILOT',
+      'AI_OCR',
     ],
     features: [
       'Custom Modules & Workflows',
@@ -112,6 +116,8 @@ const FEATURE_REQUIRED_PLAN = {
   PAYMENT_PROOF: 'STANDARD',
   QC_PASS: 'STANDARD',
   MULTI_BRANCH: 'STANDARD',
+  AI_COPILOT: 'STANDARD',
+  AI_OCR: 'STANDARD',
   CUSTOM_WORKFLOWS: 'CUSTOM',
 };
 

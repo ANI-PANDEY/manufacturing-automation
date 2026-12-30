@@ -208,6 +208,12 @@ export const qcService = {
   uploadProof: (data) => api.post('/qc/upload-proof', data),
 };
 
+export const aiService = {
+  chat: (message, conversation_id = null) => api.post('/ai/chat', { message, conversation_id }),
+  getInsights: () => api.get('/ai/insights'),
+  scanBill: (data) => api.post('/ai/ocr/scan-bill', data),
+};
+
 export const orgService = {
   getMembers: () => api.get('/org/team/members'),
   addMember: (data) => api.post('/org/team/members', data),

@@ -21,7 +21,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../context/AuthContext';
 
-const Sidebar = ({ activeTab, setActiveTab, isCollapsed = false, toggleSidebar, onLockedFeatureClick }) => {
+const Sidebar = ({ activeTab, setActiveTab, isCollapsed = false, toggleSidebar, onLockedFeatureClick, onOpenAiCopilot }) => {
   const { t } = useLanguage();
   const { hasAnyPermission, isOwnerOrAdmin } = usePermissions();
   const { user } = useAuth();
@@ -43,6 +43,7 @@ const Sidebar = ({ activeTab, setActiveTab, isCollapsed = false, toggleSidebar, 
     { id: 'damaged', label: t('damagedProducts'), icon: AlertOctagon, shortcut: 'Alt+9', color: 'text-rose-400', perms: ['can_manage_shipments', 'can_edit_stock'] },
     { id: 'qc', label: t('qcPass') || 'QC Pass', icon: ClipboardCheck, shortcut: 'Alt+Q', color: 'text-emerald-400', perms: ['can_manage_shipments', 'can_edit_stock'], planFeature: 'QC_PASS' },
     { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, shortcut: 'Alt+A', color: 'text-amber-400', ownerOnly: true, planFeature: 'APPROVALS' },
+    { id: 'ai-copilot', label: t('sahajoAiCopilot') || 'Sahajo AI Copilot', icon: Sparkles, shortcut: 'Alt+S', color: 'text-indigo-400', perms: [], planFeature: 'AI_COPILOT', isAiAction: true },
     { id: 'migration', label: t('oldDataMigration'), icon: Database, badge: 'Excel / Khata', shortcut: 'Alt+6', color: 'text-emerald-400', perms: ['can_edit_stock', 'can_view_reports'] },
   ];
 
@@ -91,6 +92,10 @@ const Sidebar = ({ activeTab, setActiveTab, isCollapsed = false, toggleSidebar, 
                 onClick={() => {
                   if (locked && onLockedFeatureClick) {
                     onLockedFeatureClick(item.planFeature, 'STANDARD');
+                    return;
+                  }
+                  if (item.isAiAction && onOpenAiCopilot) {
+                    onOpenAiCopilot();
                     return;
                   }
                   setActiveTab(item.id);

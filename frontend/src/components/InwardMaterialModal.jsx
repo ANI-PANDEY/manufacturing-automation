@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { X, PackagePlus, CheckCircle2, AlertCircle, Sparkles } from 'lucide-react';
+import { X, PackagePlus, CheckCircle2, AlertCircle, Sparkles, ScanLine } from 'lucide-react';
 import { inventoryService, operationsService } from '../services/api';
 import { useIndustry } from '../context/IndustryContext';
 
-const InwardMaterialModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
+const InwardMaterialModal = ({ isOpen, onClose, parties = [], onSuccess, ocrInitialData = null, onOpenOcrModal }) => {
   const { activePreset } = useIndustry();
 
   const [materialName, setMaterialName] = useState('');
@@ -23,6 +23,15 @@ const InwardMaterialModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
 
   useEffect(() => {
     if (isOpen) {
+      if (ocrInitialData?.items?.length) {
+        const first = ocrInitialData.items[0];
+        setMaterialName(first.name || '');
+        setQuantityInStock(String(first.quantity || ''));
+        setUnitPrice(String(first.unit_price || ''));
+        setNotes(
+          `OCR Bill ${ocrInitialData.bill_number || ''} (${ocrInitialData.vendor_name || 'Vendor'})`.trim()
+        );
+      }
       setBatchNumber(`BATCH-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`);
       if (activePreset.defaultUnits?.length) {
         setUnit(activePreset.defaultUnits[0]);
@@ -39,7 +48,7 @@ const InwardMaterialModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
         }
       }).catch(() => {});
     }
-  }, [isOpen, activePreset]);
+  }, [isOpen, activePreset, ocrInitialData]);
 
   if (!isOpen) return null;
 
@@ -99,12 +108,27 @@ const InwardMaterialModal = ({ isOpen, onClose, parties = [], onSuccess }) => {
               <p className="text-xs text-slate-300">Receive stock batches from vendors & update inventory</p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-white hover:bg-slate-800/60 p-2 rounded-xl transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center space-x-2">
+            {onOpenOcrModal && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenOcrModal();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/40 text-xs font-extrabold cursor-pointer"
+              >
+                <ScanLine className="w-3.5 h-3.5" />
+                <span>Scan Bill</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="text-slate-400 hover:text-white hover:bg-slate-800/60 p-2 rounded-xl transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Form Body */}

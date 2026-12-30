@@ -16,8 +16,10 @@ import {
   Database,
   FileSpreadsheet,
   ShieldCheck,
+  Sparkles,
+  ScanLine,
 } from 'lucide-react';
-import { partyService, orderService, inventoryService } from '../services/api';
+import { partyService, orderService, inventoryService, aiService } from '../services/api';
 import { formatCurrency } from '../utils/exportUtils';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -26,6 +28,7 @@ const DashboardPage = ({
   onOpenPaymentModal,
   onOpenOrderModal,
   onOpenInwardModal,
+  onOpenOcrModal,
   onOpenMigrationModal,
   refreshTrigger,
   pendingApprovalsCount = 0,
@@ -35,11 +38,15 @@ const DashboardPage = ({
   const [recentOrders, setRecentOrders] = useState([]);
   const [products, setProducts] = useState([]);
   const [rawMaterials, setRawMaterials] = useState([]);
+  const [aiInsights, setAiInsights] = useState(null);
 
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     fetchDashboardData();
+    aiService.getInsights().then((res) => {
+      if (res.data?.success) setAiInsights(res.data.insights);
+    }).catch(() => {});
   }, [refreshTrigger]);
 
   const fetchDashboardData = async () => {
@@ -123,6 +130,23 @@ const DashboardPage = ({
         </button>
       </div>
 
+      {/* Smart AI Recommendation Banner */}
+      {aiInsights?.top_recommendation && (
+        <div className="bg-gradient-to-r from-indigo-500/10 via-violet-500/10 to-amber-500/10 border border-indigo-300/60 dark:border-indigo-700/50 rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-start sm:items-center gap-2.5 text-xs font-bold text-slate-800 dark:text-slate-100">
+            <Sparkles className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5 sm:mt-0" />
+            <span>{aiInsights.top_recommendation.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate(aiInsights.top_recommendation.action_tab || 'ledger')}
+            className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold shrink-0 cursor-pointer"
+          >
+            Take Action
+          </button>
+        </div>
+      )}
+
       {/* KPI Stats Summary Grid (Responsive 2 cols on tablet/laptop, 4 cols on desktop) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 min-[1400px]:grid-cols-4 gap-3.5 sm:gap-4">
         {/* Metric 1: Total Outstanding */}
@@ -131,9 +155,16 @@ const DashboardPage = ({
           className="bg-gradient-to-br from-amber-500/10 via-white dark:via-slate-900 to-amber-500/5 border border-amber-200/80 dark:border-amber-500/30 p-4 sm:p-5 rounded-2xl shadow-sm hover:shadow-md hover:border-amber-400 dark:hover:border-amber-500/50 transition cursor-pointer group"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
-              {t('totalOutstandingDue')}
-            </span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider">
+                {t('totalOutstandingDue')}
+              </span>
+              {aiInsights?.forecast && (
+                <span className="px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25 text-[9px] font-black">
+                  AI Forecast
+                </span>
+              )}
+            </div>
             <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400 shadow-sm shrink-0">
               <CreditCard className="w-4 h-4" />
             </div>
@@ -280,6 +311,24 @@ const DashboardPage = ({
               </div>
               <ChevronRight className="w-5 h-5 text-amber-500" />
             </button>
+
+            {onOpenOcrModal && (
+              <button
+                onClick={onOpenOcrModal}
+                className="w-full bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800/40 hover:border-indigo-400 dark:hover:border-indigo-600/70 text-slate-800 dark:text-slate-100 p-4 rounded-2xl font-bold text-sm flex items-center justify-between transition shadow-sm hover:shadow-md transform hover:-translate-y-0.5 cursor-pointer"
+              >
+                <div className="flex items-center space-x-3">
+                  <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shadow-sm">
+                    <ScanLine className="w-5 h-5" />
+                  </div>
+                  <div className="text-left">
+                    <span className="block leading-none font-black">AI Bill &amp; Voucher OCR</span>
+                    <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-1 block">Scan supplier bill photo to import</span>
+                  </div>
+                </div>
+                <ChevronRight className="w-5 h-5 text-indigo-500" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -325,17 +374,24 @@ const DashboardPage = ({
                       <span className="font-mono font-extrabold text-xs text-amber-600 dark:text-amber-400 block">
                         Due: {formatCurrency(ord.balanceDue)}
                       </span>
-                      <span
-                        className={`text-[10px] font-black px-2.5 py-0.5 rounded-full inline-block border ${
-                          ord.paymentStatus === 'PAID'
-                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-                            : ord.paymentStatus === 'PARTIAL'
-                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
-                            : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                        }`}
-                      >
-                        {ord.paymentStatus}
-                      </span>
+                      <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                        {aiInsights?.overdue_orders_map?.[String(ord._id)] && (
+                          <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                            AI Risk Alert: {aiInsights.overdue_orders_map[String(ord._id)].daysOverdue}d Overdue
+                          </span>
+                        )}
+                        <span
+                          className={`text-[10px] font-black px-2.5 py-0.5 rounded-full inline-block border ${
+                            ord.paymentStatus === 'PAID'
+                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                              : ord.paymentStatus === 'PARTIAL'
+                              ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                              : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                          }`}
+                        >
+                          {ord.paymentStatus}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 ))
