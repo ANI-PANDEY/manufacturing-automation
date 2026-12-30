@@ -79,6 +79,27 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
     return () => window.removeEventListener('erp:plan-gate', onPlanGate);
   }, []);
 
+  // Show upgrade reminder popup only when <= 3 days remain in the 15-day Trial Pack
+  useEffect(() => {
+    if (
+      user?.role !== 'super_admin' &&
+      user?.plan_code === 'TRIAL' &&
+      user?.subscription_status === 'TRIAL_ACTIVE' &&
+      Number(user?.daysRemaining) > 0 &&
+      Number(user?.daysRemaining) <= 3
+    ) {
+      const key = `sahajo_trial_3day_reminded_${user.id || 'u'}`;
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, '1');
+        setPlanGateModal({
+          code: 'TRIAL_ENDING_SOON',
+          daysRemaining: user.daysRemaining,
+          message: `Only ${user.daysRemaining} day${user.daysRemaining === 1 ? '' : 's'} left in your 15-day Trial Pack! Upgrade to Basic (₹3,000) or Standard (₹5,000) to keep all features active without interruption.`,
+        });
+      }
+    }
+  }, [user?.id, user?.role, user?.plan_code, user?.subscription_status, user?.daysRemaining]);
+
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
     const saved = localStorage.getItem('sidebar_collapsed');
     if (saved !== null) return saved === 'true';
@@ -229,18 +250,25 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
         </div>
       )}
 
-      {/* Persistent 15-Day Trial Expired Banner */}
-      {user?.role !== 'super_admin' && user?.subscription_status === 'TRIAL_EXPIRED' && (
-        <TrialExpiredBanner
-          onUpgradeClick={() => setActiveTab('billing')}
-          onContactClick={() =>
-            setPlanGateModal({
-              mode: 'CONTACT_AYOM',
-              message: 'Contact the Aevyom Team to upgrade your plan or request a Custom Build.',
-            })
-          }
-        />
-      )}
+      {/* Persistent Trial Ending (<= 3 days) / Trial Expired Banner */}
+      {user?.role !== 'super_admin' &&
+        (user?.subscription_status === 'TRIAL_EXPIRED' ||
+          (user?.plan_code === 'TRIAL' &&
+            user?.subscription_status === 'TRIAL_ACTIVE' &&
+            Number(user?.daysRemaining) > 0 &&
+            Number(user?.daysRemaining) <= 3)) && (
+          <TrialExpiredBanner
+            isReminder={user?.subscription_status !== 'TRIAL_EXPIRED'}
+            daysRemaining={Number(user?.daysRemaining) || 0}
+            onUpgradeClick={() => setActiveTab('billing')}
+            onContactClick={() =>
+              setPlanGateModal({
+                mode: 'CONTACT_AYOM',
+                message: 'Contact the Aevyom Team to upgrade your plan or request a Custom Build.',
+              })
+            }
+          />
+        )}
 
       {/* Top Header with Theme Switcher & Admin Logout */}
       <Navbar

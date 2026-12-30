@@ -1,14 +1,22 @@
 import React from 'react';
 import { AlertTriangle, Sparkles, PhoneCall } from 'lucide-react';
 
-const TrialExpiredBanner = ({ onUpgradeClick, onContactClick }) => {
+const TrialExpiredBanner = ({ onUpgradeClick, onContactClick, isReminder = false, daysRemaining = 0 }) => {
   return (
-    <div className="bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-slate-950 px-3 sm:px-6 py-2.5 shadow-md z-40">
+    <div
+      className={`${
+        isReminder
+          ? 'bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500'
+          : 'bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500'
+      } text-slate-950 px-3 sm:px-6 py-2.5 shadow-md z-40`}
+    >
       <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-start sm:items-center gap-2.5 text-xs font-extrabold">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0 text-slate-950" />
           <span className="leading-snug">
-            Your 15-day Trial Pack has expired. Upgrade your plan to continue adding or updating data, or contact the Aevyom team.
+            {isReminder
+              ? `Reminder: Only ${daysRemaining} day${daysRemaining === 1 ? '' : 's'} left in your 15-day Trial Pack! Upgrade your plan to continue without interruption, or contact the Aevyom team.`
+              : 'Your 15-day Trial Pack has expired. Upgrade your plan to continue adding or updating data, or contact the Aevyom team.'}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">

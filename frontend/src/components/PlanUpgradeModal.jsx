@@ -6,6 +6,7 @@ const PlanUpgradeModal = ({ isOpen, onClose, gateInfo, onGoToBilling }) => {
   if (!isOpen) return null;
 
   const isTrialExpired = gateInfo?.code === 'TRIAL_EXPIRED';
+  const isTrialReminder = gateInfo?.code === 'TRIAL_ENDING_SOON';
   const requiredPlan = gateInfo?.required_plan || 'STANDARD';
   const customMode = gateInfo?.mode === 'CONTACT_AYOM';
 
@@ -27,6 +28,8 @@ const PlanUpgradeModal = ({ isOpen, onClose, gateInfo, onGoToBilling }) => {
               <h3 className="text-base font-black text-slate-900 dark:text-white">
                 {customMode
                   ? 'Contact Aevyom Sales Team'
+                  : isTrialReminder
+                  ? `Trial Ending Soon (${gateInfo?.daysRemaining || 3} Day${gateInfo?.daysRemaining === 1 ? '' : 's'} Left)`
                   : isTrialExpired
                   ? '15-Day Trial Pack Expired'
                   : `Unlock ${requiredPlan} Plan Feature`}
@@ -34,6 +37,8 @@ const PlanUpgradeModal = ({ isOpen, onClose, gateInfo, onGoToBilling }) => {
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {customMode
                   ? 'Custom ERP workflows & unlimited users'
+                  : isTrialReminder
+                  ? '15-Day Trial Pack Reminder'
                   : isTrialExpired
                   ? 'Read-only viewing is still active'
                   : `Requires ${requiredPlan} Plan or higher`}
@@ -109,7 +114,7 @@ const PlanUpgradeModal = ({ isOpen, onClose, gateInfo, onGoToBilling }) => {
             onClick={onClose}
             className="w-full min-h-[44px] text-center text-xs font-bold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
           >
-            Dismiss &amp; Continue Viewing (Read-Only)
+            {isTrialReminder ? 'Dismiss & Continue Trial' : 'Dismiss & Continue Viewing (Read-Only)'}
           </button>
         </div>
       </div>
