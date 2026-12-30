@@ -185,8 +185,8 @@ const Navbar = ({
                 <span className="text-[11px] whitespace-nowrap">{t('createDispatch') || 'Invoice'}</span>
               </button>
 
-              {/* My Plan & Renewal Subtle Badge */}
-              {user?.subscription && (
+              {/* My Plan & Renewal Subtle Badge (Owner/Admin Only) */}
+              {isOwnerOrAdmin && user?.subscription && (
                 <div
                   className="hidden xl:inline-flex items-center space-x-1.5 h-9 px-2.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold shrink-0 whitespace-nowrap"
                   title={`Plan: ${user.subscription?.plan_id?.name || 'Active'} | Next Renewal: ${user.subscription?.renewal_date
@@ -212,31 +212,35 @@ const Navbar = ({
                 </div>
               )}
 
-              {/* Direct Compact Reset Password / PIN Button (Desktop/Tablet - also in Profile & Drawer on phone) */}
-              <button
-                onClick={() => onOpenResetPasswordModal && onOpenResetPasswordModal()}
-                className="hidden sm:inline-flex h-9 items-center space-x-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 sm:px-2.5 rounded-xl font-bold text-xs transition cursor-pointer shadow-sm active:scale-95 shrink-0 whitespace-nowrap"
-                title="Reset or Change Password with Secret PIN"
-              >
-                <KeyRound className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                <span className="hidden 2xl:inline whitespace-nowrap">{t('resetPin')}</span>
-              </button>
+              {/* Direct Compact Reset Password / PIN Button (Owner/Admin Only) */}
+              {isOwnerOrAdmin && (
+                <button
+                  onClick={() => onOpenResetPasswordModal && onOpenResetPasswordModal()}
+                  className="hidden sm:inline-flex h-9 items-center space-x-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 sm:px-2.5 rounded-xl font-bold text-xs transition cursor-pointer shadow-sm active:scale-95 shrink-0 whitespace-nowrap"
+                  title="Reset or Change Password with Secret PIN"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span className="hidden 2xl:inline whitespace-nowrap">{t('resetPin')}</span>
+                </button>
+              )}
 
-              {/* Pending Approvals Badge (Owner/Admin) */}
-              <button
-                type="button"
-                onClick={() => setActiveTab('approvals')}
-                className="relative h-9 inline-flex items-center space-x-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 sm:px-2.5 rounded-xl font-bold text-xs transition cursor-pointer shadow-sm active:scale-95 shrink-0 whitespace-nowrap"
-                title="Approvals Inbox (Payments & Large Dispatches)"
-              >
-                <ShieldCheck className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                <span className="hidden xl:inline whitespace-nowrap">{t('approvals')}</span>
-                {pendingApprovalsCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black leading-tight">
-                    {pendingApprovalsCount}
-                  </span>
-                )}
-              </button>
+              {/* Pending Approvals Badge (Owner/Admin Only) */}
+              {isOwnerOrAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('approvals')}
+                  className="relative h-9 inline-flex items-center space-x-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 sm:px-2.5 rounded-xl font-bold text-xs transition cursor-pointer shadow-sm active:scale-95 shrink-0 whitespace-nowrap"
+                  title="Approvals Inbox (Payments & Large Dispatches)"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  <span className="hidden xl:inline whitespace-nowrap">{t('approvals')}</span>
+                  {pendingApprovalsCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-slate-950 text-[10px] font-black leading-tight">
+                      {pendingApprovalsCount}
+                    </span>
+                  )}
+                </button>
+              )}
 
               {/* Smart Notification Center Bell */}
               <NotificationBell onNavigateTab={setActiveTab} />

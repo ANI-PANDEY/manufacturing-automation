@@ -60,8 +60,10 @@ export const usePermissions = () => {
     window.dispatchEvent(new Event('sahajo:staff-switched'));
   }, []);
 
+  const memberRole = String(user?.memberRole || '').toLowerCase();
+  const isStaffMember = Boolean(activeStaff) || (memberRole && !['owner', 'admin'].includes(memberRole));
   const isOwnerOrAdmin =
-    !activeStaff &&
+    !isStaffMember &&
     (user?.role === 'super_admin' || user?.role === 'tenant_admin' || user?.role === 'ADMIN');
 
   const permissions = activeStaff
