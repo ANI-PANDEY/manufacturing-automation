@@ -112,8 +112,8 @@ const Navbar = ({
 
   return (
     <>
-      <header className="w-full max-w-full overflow-x-hidden bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80 sticky top-0 z-40 shadow-sm font-sans transition-colors duration-200">
-        <div className="w-full px-3 sm:px-4 lg:px-6 overflow-hidden">
+      <header className="w-full max-w-full bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80 sticky top-0 z-50 shadow-sm font-sans transition-colors duration-200">
+        <div className="w-full px-3 sm:px-4 lg:px-6">
           <div className="flex items-center justify-between h-14 sm:h-16 gap-2">
             {/* LEFT: Mobile Drawer Toggle / Brand Logo / Enterprise */}
             <div className="flex items-center space-x-1.5 sm:space-x-2.5 min-w-0">
@@ -310,7 +310,7 @@ const Navbar = ({
                   </button>
 
                   {isSettingsMenuOpen && (
-                    <div className="absolute right-0 top-full pt-2 w-64 max-w-[calc(100vw-1.5rem)] z-50 animate-fadeIn">
+                    <div className="absolute right-0 top-full pt-2 w-64 max-w-[calc(100vw-1.5rem)] z-[60] animate-fadeIn">
                       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-2.5 space-y-1 text-xs font-bold text-slate-700 dark:text-slate-200">
                         <div className="px-2.5 py-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400 border-b border-slate-100 dark:border-slate-800 mb-1">
                           Organization Settings
@@ -424,7 +424,7 @@ const Navbar = ({
 
                 {/* Profile & Controls Dropdown Menu */}
                 {isProfileMenuOpen && (
-                  <div className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-3 z-50 animate-fadeIn space-y-2.5">
+                  <div className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-3 z-[60] animate-fadeIn space-y-2.5">
                     {/* Account Info Header */}
                     <div className="p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200/80 dark:border-slate-800 space-y-1">
                       <p className="text-xs font-bold text-slate-900 dark:text-white">{user?.name}</p>
