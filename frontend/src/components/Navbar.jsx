@@ -180,30 +180,30 @@ const Navbar = ({
 
             {/* RIGHT: Responsive Controls & Profile Dropdown */}
             <div className="flex items-center space-x-1 sm:space-x-2 shrink-0">
-              {/* Quick Language Toggle Button (Compact icon-only on < 640px) */}
+              {/* Quick Language Toggle Button (Tablet/Desktop >= sm; available in Profile/Drawer on phone) */}
               <button
                 type="button"
                 onClick={() => {
                   const nextLang = lang === 'en' ? 'hi' : lang === 'hi' ? 'kn' : lang === 'kn' ? 'te' : 'en';
                   setLang(nextLang);
                 }}
-                className="h-9 w-9 sm:w-auto inline-flex items-center justify-center sm:space-x-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 sm:px-2.5 rounded-xl font-bold text-xs transition cursor-pointer shadow-sm active:scale-95 shrink-0 whitespace-nowrap"
+                className="hidden sm:inline-flex h-9 items-center space-x-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 px-2.5 rounded-xl font-bold text-xs transition cursor-pointer shadow-sm active:scale-95 shrink-0 whitespace-nowrap"
                 title={`Current language: ${lang === 'hi' ? 'हिंदी (Hindi)' : lang === 'kn' ? 'ಕನ್ನಡ (Kannada)' : lang === 'te' ? 'తెలుగు (Telugu)' : 'English (EN)'}. Click to switch.`}
               >
-                <Languages className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-indigo-500 shrink-0" />
-                <span className="hidden sm:inline font-extrabold text-[11px] tracking-wide">
+                <Languages className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                <span className="font-extrabold text-[11px] tracking-wide">
                   {lang === 'hi' ? 'हिंदी' : lang === 'kn' ? 'ಕನ್ನಡ' : lang === 'te' ? 'తెలుగు' : 'EN'}
                 </span>
               </button>
 
-              {/* Quick Payment Button for Mobile & Tablet */}
+              {/* Quick Payment Button for Tablet (sm to lg; phone uses bottom '+' button) */}
               <button
                 onClick={() => onOpenPaymentModal('')}
-                className="lg:hidden h-9 px-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-extrabold text-xs inline-flex items-center gap-1 shadow-sm shadow-emerald-600/30 active:scale-95 shrink-0 whitespace-nowrap"
+                className="hidden sm:inline-flex lg:hidden h-9 px-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-extrabold text-xs items-center gap-1 shadow-sm shadow-emerald-600/30 active:scale-95 shrink-0 whitespace-nowrap"
                 title="Receive Payment"
               >
                 <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                <span className="text-xs font-bold whitespace-nowrap hidden min-[400px]:inline">
+                <span className="text-xs font-bold whitespace-nowrap">
                   Pay
                 </span>
               </button>
@@ -275,26 +275,13 @@ const Navbar = ({
                 </button>
               )}
 
-              {/* Mobile Sahajo AI Quick Button (< lg) */}
-              {onOpenAiCopilot && (
-                <button
-                  type="button"
-                  onClick={onOpenAiCopilot}
-                  className="lg:hidden h-9 w-9 inline-flex items-center justify-center rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-600 dark:text-indigo-300 transition cursor-pointer shrink-0"
-                  title="Open Sahajo AI Copilot"
-                  aria-label="Open Sahajo AI Copilot"
-                >
-                  <Sparkles className="w-4 h-4" />
-                </button>
-              )}
-
               {/* Smart Notification Center Bell */}
               <NotificationBell onNavigateTab={setActiveTab} />
 
-              {/* Dedicated Settings Gear Hover Window (Owner/Admin Only) */}
+              {/* Dedicated Settings Gear Hover Window (Owner/Admin Only, Desktop >= md; Mobile uses Drawer) */}
               {isOwnerOrAdmin && (
                 <div
-                  className="relative z-50 shrink-0"
+                  className="hidden md:block relative z-50 shrink-0"
                   ref={settingsRef}
                   onMouseEnter={() => setIsSettingsMenuOpen(true)}
                   onMouseLeave={() => setIsSettingsMenuOpen(false)}
