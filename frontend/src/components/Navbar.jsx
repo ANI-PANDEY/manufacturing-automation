@@ -109,16 +109,16 @@ const Navbar = ({
 
   return (
     <>
-      <header className="w-full bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80 sticky top-0 z-40 shadow-sm font-sans transition-colors duration-200">
-        <div className="w-full px-2.5 sm:px-4 lg:px-6">
-          <div className="flex items-center justify-between h-14 sm:h-16 gap-1.5 sm:gap-2.5">
+      <header className="w-full max-w-full overflow-x-hidden bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80 sticky top-0 z-40 shadow-sm font-sans transition-colors duration-200">
+        <div className="w-full px-3 sm:px-4 lg:px-6 overflow-hidden">
+          <div className="flex items-center justify-between h-14 sm:h-16 gap-2">
             {/* LEFT: Mobile Drawer Toggle / Brand Logo / Enterprise */}
-            <div className="flex items-center space-x-2 sm:space-x-2.5 shrink-0">
+            <div className="flex items-center space-x-1.5 sm:space-x-2.5 min-w-0">
               {/* Mobile Drawer Hamburger Button (< 768px) */}
               <button
                 type="button"
                 onClick={() => setIsMobileDrawerOpen(true)}
-                className="md:hidden p-1.5 sm:p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus:outline-none transition shrink-0"
+                className="md:hidden p-1.5 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus:outline-none transition shrink-0"
                 aria-label="Open Navigation Menu"
               >
                 <Menu className="w-5 h-5" />
@@ -131,7 +131,7 @@ const Navbar = ({
                 className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover shadow-md shadow-indigo-500/20 shrink-0 border border-slate-200/40 dark:border-slate-700/60"
               />
 
-              <div className="flex items-center space-x-1.5 sm:space-x-2">
+              <div className="flex items-center space-x-1.5 sm:space-x-2 min-w-0">
                 {/* Brand Name - Hidden on extra-small mobile, shown on >= sm */}
                 <span className="font-extrabold text-sm sm:text-base tracking-tight text-slate-900 dark:text-white whitespace-nowrap hidden sm:inline shrink-0">
                   {t('appTitle') || 'Sahajo ERP'}
@@ -141,7 +141,7 @@ const Navbar = ({
                 <button
                   onClick={onOpenEditEnterpriseModal}
                   title="Click to manage Company Name & Industry Settings"
-                  className="group h-9 inline-flex items-center space-x-1.5 bg-indigo-50/90 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-800 dark:text-indigo-200 text-xs font-bold px-2 sm:px-2.5 rounded-xl border border-indigo-200/80 dark:border-indigo-800/60 transition max-w-[105px] min-[380px]:max-w-[130px] sm:max-w-[150px] md:max-w-[180px] xl:max-w-[190px] 2xl:max-w-[240px] shadow-sm shrink-0 whitespace-nowrap cursor-pointer"
+                  className="group h-9 inline-flex items-center space-x-1.5 bg-indigo-50/90 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-800 dark:text-indigo-200 text-xs font-bold px-2 sm:px-2.5 rounded-xl border border-indigo-200/80 dark:border-indigo-800/60 transition max-w-[110px] sm:max-w-[155px] md:max-w-[180px] xl:max-w-[200px] 2xl:max-w-[240px] shadow-sm min-w-0 whitespace-nowrap cursor-pointer"
                 >
                   <Building2 className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
                   <span className="truncate text-[11px] sm:text-xs">{currentCompanyName}</span>
@@ -179,19 +179,19 @@ const Navbar = ({
             )}
 
             {/* RIGHT: Responsive Controls & Profile Dropdown */}
-            <div className="flex items-center space-x-1.5 sm:space-x-2 shrink-0">
-              {/* Quick Language Toggle Button */}
+            <div className="flex items-center space-x-1 sm:space-x-2 shrink-0">
+              {/* Quick Language Toggle Button (Compact icon-only on < 640px) */}
               <button
                 type="button"
                 onClick={() => {
                   const nextLang = lang === 'en' ? 'hi' : lang === 'hi' ? 'kn' : lang === 'kn' ? 'te' : 'en';
                   setLang(nextLang);
                 }}
-                className="h-9 inline-flex items-center space-x-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 px-2 sm:px-2.5 rounded-xl font-bold text-xs transition cursor-pointer shadow-sm active:scale-95 shrink-0 whitespace-nowrap"
+                className="h-9 w-9 sm:w-auto inline-flex items-center justify-center sm:space-x-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800/80 dark:hover:bg-slate-700/80 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 sm:px-2.5 rounded-xl font-bold text-xs transition cursor-pointer shadow-sm active:scale-95 shrink-0 whitespace-nowrap"
                 title={`Current language: ${lang === 'hi' ? 'हिंदी (Hindi)' : lang === 'kn' ? 'ಕನ್ನಡ (Kannada)' : lang === 'te' ? 'తెలుగు (Telugu)' : 'English (EN)'}. Click to switch.`}
               >
-                <Languages className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                <span className="font-extrabold text-[11px] tracking-wide">
+                <Languages className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-indigo-500 shrink-0" />
+                <span className="hidden sm:inline font-extrabold text-[11px] tracking-wide">
                   {lang === 'hi' ? 'हिंदी' : lang === 'kn' ? 'ಕನ್ನಡ' : lang === 'te' ? 'తెలుగు' : 'EN'}
                 </span>
               </button>
@@ -199,12 +199,12 @@ const Navbar = ({
               {/* Quick Payment Button for Mobile & Tablet */}
               <button
                 onClick={() => onOpenPaymentModal('')}
-                className="lg:hidden h-9 px-2 sm:px-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-extrabold text-xs inline-flex items-center gap-1 shadow-sm shadow-emerald-600/30 active:scale-95 shrink-0 whitespace-nowrap"
+                className="lg:hidden h-9 px-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-extrabold text-xs inline-flex items-center gap-1 shadow-sm shadow-emerald-600/30 active:scale-95 shrink-0 whitespace-nowrap"
                 title="Receive Payment"
               >
                 <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                <span className="text-[11px] font-bold whitespace-nowrap hidden min-[380px]:inline">
-                  {t('payBalance') || 'Pay'}
+                <span className="text-xs font-bold whitespace-nowrap hidden min-[400px]:inline">
+                  Pay
                 </span>
               </button>
 

@@ -140,7 +140,7 @@ const AiCopilotWidget = ({
         type="button"
         onClick={onToggle}
         aria-label="Open Sahajo AI Copilot"
-        className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-40 min-h-[48px] px-4 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white shadow-2xl shadow-indigo-600/40 flex items-center gap-2 text-xs font-black transition transform hover:-translate-y-0.5 active:scale-95 cursor-pointer"
+        className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-40 w-11 h-11 sm:w-auto sm:h-auto sm:min-h-[48px] sm:px-4 sm:py-3 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white shadow-2xl shadow-indigo-600/40 flex items-center justify-center gap-2 text-xs font-black transition transform hover:-translate-y-0.5 active:scale-95 cursor-pointer"
       >
         <Sparkles className="w-4 h-4 text-amber-300" />
         <span className="hidden sm:inline">Sahajo AI Copilot</span>

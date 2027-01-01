@@ -318,7 +318,7 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
         />
 
         {/* Main Content Area */}
-        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-5 lg:p-6 xl:p-8 pb-28 sm:pb-24 md:pb-8 custom-scrollbar w-full">
+        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-5 lg:p-6 xl:p-8 pb-28 md:pb-8 custom-scrollbar w-full">
           <div className="w-full max-w-7xl mx-auto min-w-0">
             {(() => {
               const reqPerms = TAB_PERMISSIONS[activeTab];

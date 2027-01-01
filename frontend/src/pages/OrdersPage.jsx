@@ -152,34 +152,36 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
   return (
     <div className="space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-sky-950/40 to-slate-900 border border-sky-500/20 p-6 rounded-3xl shadow-xl">
-        <div className="space-y-1">
-          <div className="flex items-center space-x-2">
-            <span className="bg-sky-500/20 text-sky-300 font-extrabold text-[10px] px-2.5 py-1 rounded-full border border-sky-500/30 uppercase tracking-wider">
-              Dispatch & Billing
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-gradient-to-br from-slate-900 via-slate-900 to-sky-950 border border-sky-500/25 p-5 sm:p-6 rounded-3xl shadow-xl">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="bg-white/15 text-white font-extrabold text-[10px] px-2.5 py-1 rounded-full border border-white/20 uppercase tracking-wider whitespace-nowrap">
+              Dispatch &amp; Billing
             </span>
-            <span className="text-xs text-slate-400 font-mono">Tax Invoices (GST Compliant)</span>
+            <span className="bg-white/15 text-white text-[11px] font-mono font-bold px-2.5 py-1 rounded-full border border-white/15 whitespace-nowrap">
+              Tax Invoices (GST Compliant)
+            </span>
           </div>
-          <h2 className="text-xl font-black text-white flex items-center gap-2">
-            <ShoppingBag className="w-5 h-5 text-sky-400" />
-            <span>B2B Dispatch Orders & Tax Invoices</span>
+          <h2 className="text-lg sm:text-xl font-black text-white flex items-start gap-2.5">
+            <ShoppingBag className="w-5 h-5 text-sky-400 shrink-0 mt-1" />
+            <span>B2B Dispatch Orders &amp; Tax Invoices</span>
           </h2>
-          <p className="text-xs text-slate-300">
-            Track outward sales dispatches, view complete bill details, or delete & restore stock for erroneous bills
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Track outward sales dispatches, view complete bill details, or delete &amp; restore stock for erroneous bills
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0 w-full lg:w-auto">
           <button
             onClick={() => setIsMigrationModalOpen(true)}
-            className="inline-flex items-center space-x-2 bg-white/10 hover:bg-white/20 text-white backdrop-blur-md px-4 py-2.5 rounded-2xl text-xs font-extrabold border border-white/20 transition transform hover:-translate-y-0.5 active:scale-95 shadow-sm"
+            className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center space-x-2 bg-white/10 hover:bg-white/20 text-white backdrop-blur-md px-4 py-2.5 rounded-2xl text-xs font-extrabold border border-white/20 transition transform hover:-translate-y-0.5 active:scale-95 shadow-sm"
           >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+            <FileSpreadsheet className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>{t('importPastBillsBtn')}</span>
           </button>
 
           <button
             onClick={onOpenOrderModal}
-            className="inline-flex items-center justify-center bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 hover:from-sky-500 hover:to-blue-500 text-white px-5 py-2.5 rounded-2xl text-xs font-extrabold shadow-lg shadow-sky-600/30 transition transform hover:-translate-y-0.5 active:scale-95 border border-sky-400/30 whitespace-nowrap"
+            className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center bg-gradient-to-r from-sky-600 via-blue-600 to-indigo-600 hover:from-sky-500 hover:to-blue-500 text-white px-5 py-2.5 rounded-2xl text-xs font-extrabold shadow-lg shadow-sky-600/30 transition transform hover:-translate-y-0.5 active:scale-95 border border-sky-400/30 whitespace-nowrap"
           >
             <span>Create New Dispatch Invoice</span>
           </button>
@@ -187,7 +189,7 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
       </div>
 
       {/* Filter & Search Toolbar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 rounded-2xl shadow-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 rounded-2xl shadow-sm">
         <div className="relative w-full sm:w-80">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
           <input
@@ -195,16 +197,16 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
             placeholder="Search Order Number or Party Name..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs rounded-xl pl-9 pr-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            className="w-full min-h-[40px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs rounded-xl pl-9 pr-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-500"
           />
         </div>
 
-        <div className="flex items-center space-x-2 w-full sm:w-auto justify-end">
-          <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Payment Status:</span>
+        <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
+          <span className="text-xs text-slate-500 dark:text-slate-400 font-bold whitespace-nowrap">Payment Status:</span>
           <select
             value={paymentStatusFilter}
             onChange={(e) => setPaymentStatusFilter(e.target.value)}
-            className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            className="min-w-[140px] flex-1 sm:flex-none min-h-[40px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-bold rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-500"
           >
             <option value="">All Orders</option>
             <option value="UNPAID">UNPAID</option>

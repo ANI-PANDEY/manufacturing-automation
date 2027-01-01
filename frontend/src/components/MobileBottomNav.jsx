@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  LayoutDashboard,
+  Home,
   BookOpen,
   Users,
   ShoppingBag,
@@ -10,7 +10,7 @@ import {
   ShoppingCart,
   CreditCard,
   PackagePlus,
-  LayoutGrid,
+  MoreHorizontal,
   Warehouse,
   Truck,
   AlertOctagon,
@@ -42,7 +42,7 @@ const MobileBottomNav = ({
       id: 'dashboard',
       label: t('overviewDashboard') || 'Home',
       shortLabel: t('overviewShort') || 'Overview',
-      icon: LayoutDashboard,
+      icon: Home,
       activeColor: 'text-sky-500 dark:text-sky-400',
       activeBg: 'bg-sky-500/15',
     },
@@ -100,11 +100,11 @@ const MobileBottomNav = ({
         }`}
       >
         <div
-          className={`w-8 h-7 flex items-center justify-center rounded-lg transition-all ${
+          className={`w-9 h-7 flex items-center justify-center rounded-lg transition-all ${
             isActive ? item.activeBg : 'bg-transparent'
           }`}
         >
-          <Icon className={`w-4 h-4 ${isActive ? 'stroke-[2.5]' : 'stroke-2'}`} />
+          <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 2} />
         </div>
         <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[54px]">
           {item.shortLabel}
@@ -241,22 +241,24 @@ const MobileBottomNav = ({
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-t border-slate-200/90 dark:border-slate-800/90 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.5)] px-1.5 py-1.5 transition-colors"
         style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
       >
-        <div className="flex items-center justify-around max-w-lg mx-auto gap-0.5">
+        <div className="grid grid-cols-6 items-center max-w-lg mx-auto gap-0.5">
           {renderTabButton(navItems[0])}
           {renderTabButton(navItems[1])}
 
           {/* Center Quick Action + Button */}
-          <button
-            type="button"
-            onClick={() => {
-              setMoreMenuOpen(false);
-              setQuickMenuOpen((prev) => !prev);
-            }}
-            aria-label="Quick Actions"
-            className="mx-1 w-11 h-11 rounded-2xl bg-gradient-to-tr from-cyan-600 via-sky-600 to-indigo-600 text-white shadow-lg shadow-sky-500/30 flex items-center justify-center shrink-0 active:scale-95 transition"
-          >
-            {quickMenuOpen ? <X className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
-          </button>
+          <div className="flex items-center justify-center">
+            <button
+              type="button"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                setQuickMenuOpen((prev) => !prev);
+              }}
+              aria-label="Quick Actions"
+              className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-cyan-600 via-sky-600 to-indigo-600 text-white shadow-lg shadow-sky-500/30 flex items-center justify-center shrink-0 active:scale-95 transition"
+            >
+              {quickMenuOpen ? <X className="w-5 h-5" strokeWidth={2} /> : <Plus className="w-5 h-5" strokeWidth={2} />}
+            </button>
+          </div>
 
           {renderTabButton(navItems[3])}
           {renderTabButton(navItems[4])}
@@ -275,13 +277,13 @@ const MobileBottomNav = ({
             }`}
           >
             <div
-              className={`relative w-8 h-7 flex items-center justify-center rounded-lg transition-all ${
+              className={`relative w-9 h-7 flex items-center justify-center rounded-lg transition-all ${
                 moreMenuOpen || ['parties', 'warehouses', 'shipments', 'damaged', 'qc', 'approvals', 'migration'].includes(activeTab)
                   ? 'bg-emerald-500/15'
                   : 'bg-transparent'
               }`}
             >
-              <LayoutGrid className="w-4 h-4 stroke-2" />
+              <MoreHorizontal className="w-5 h-5" strokeWidth={2} />
               {pendingApprovalsCount > 0 && (
                 <span className="absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-amber-500 text-slate-950 text-[9px] font-black flex items-center justify-center">
                   {pendingApprovalsCount}
