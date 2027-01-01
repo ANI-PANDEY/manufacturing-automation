@@ -93,20 +93,20 @@ const MobileBottomNav = ({
           setActiveTab(item.id);
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all relative ${
+        className={`min-w-0 w-full flex flex-col items-center justify-end py-1 px-1 rounded-xl transition-colors relative ${
           isActive
-            ? `${item.activeColor} font-black`
-            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
+            ? `${item.activeColor} font-bold`
+            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-semibold'
         }`}
       >
         <div
-          className={`w-9 h-7 flex items-center justify-center rounded-lg transition-all ${
+          className={`w-6 h-6 flex items-center justify-center rounded-lg transition-colors ${
             isActive ? item.activeBg : 'bg-transparent'
           }`}
         >
-          <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 2} />
+          <Icon className="w-5 h-5" strokeWidth={2} />
         </div>
-        <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[54px]">
+        <span className="text-[10px] leading-tight mt-1 tracking-tight whitespace-nowrap truncate max-w-full">
           {item.shortLabel}
         </span>
       </button>
@@ -190,6 +190,7 @@ const MobileBottomNav = ({
               </button>
             </div>
             {[
+              { id: 'inventory', label: t('inventoryStock'), icon: Boxes, color: 'text-purple-500', perms: ['can_edit_stock'] },
               { id: 'parties', label: t('partyDirectory'), icon: Users, color: 'text-indigo-500', perms: ['can_create_bill', 'can_receive_payment', 'can_view_reports'] },
               { id: 'warehouses', label: t('warehousesStock'), icon: Warehouse, color: 'text-emerald-500', perms: ['can_edit_stock'] },
               { id: 'shipments', label: t('purchaseShipments'), icon: Truck, color: 'text-cyan-500', perms: ['can_manage_shipments', 'can_edit_stock'] },
@@ -238,15 +239,15 @@ const MobileBottomNav = ({
 
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-t border-slate-200/90 dark:border-slate-800/90 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.5)] px-1.5 py-1.5 transition-colors"
-        style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-950/95 backdrop-blur-xl border-t border-slate-200/90 dark:border-slate-800/90 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.5)] px-2 pt-1.5 transition-colors"
+        style={{ paddingBottom: 'max(8px, env(safe-area-inset-bottom))' }}
       >
-        <div className="grid grid-cols-6 items-center max-w-lg mx-auto gap-0.5">
+        <div className="grid grid-cols-5 items-end max-w-lg mx-auto gap-1">
           {renderTabButton(navItems[0])}
           {renderTabButton(navItems[1])}
 
-          {/* Center Quick Action + Button */}
-          <div className="flex items-center justify-center">
+          {/* Column 3 (Exact Center): Elevated Quick Action + Button */}
+          <div className="flex items-end justify-center pb-0.5">
             <button
               type="button"
               onClick={() => {
@@ -261,24 +262,23 @@ const MobileBottomNav = ({
           </div>
 
           {renderTabButton(navItems[3])}
-          {renderTabButton(navItems[4])}
 
-          {/* More / All Modules Button */}
+          {/* Column 5: More / All Modules Button */}
           <button
             type="button"
             onClick={() => {
               setQuickMenuOpen(false);
               setMoreMenuOpen((prev) => !prev);
             }}
-            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-0.5 rounded-xl transition-all relative ${
-              moreMenuOpen || ['parties', 'warehouses', 'shipments', 'damaged', 'qc', 'approvals', 'migration'].includes(activeTab)
-                ? 'text-emerald-600 dark:text-emerald-400 font-black'
-                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium'
+            className={`min-w-0 w-full flex flex-col items-center justify-end py-1 px-1 rounded-xl transition-colors relative ${
+              moreMenuOpen || ['inventory', 'parties', 'warehouses', 'shipments', 'damaged', 'qc', 'approvals', 'migration'].includes(activeTab)
+                ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-semibold'
             }`}
           >
             <div
-              className={`relative w-9 h-7 flex items-center justify-center rounded-lg transition-all ${
-                moreMenuOpen || ['parties', 'warehouses', 'shipments', 'damaged', 'qc', 'approvals', 'migration'].includes(activeTab)
+              className={`relative w-6 h-6 flex items-center justify-center rounded-lg transition-colors ${
+                moreMenuOpen || ['inventory', 'parties', 'warehouses', 'shipments', 'damaged', 'qc', 'approvals', 'migration'].includes(activeTab)
                   ? 'bg-emerald-500/15'
                   : 'bg-transparent'
               }`}
@@ -290,7 +290,7 @@ const MobileBottomNav = ({
                 </span>
               )}
             </div>
-            <span className="text-[10px] mt-0.5 tracking-tight truncate max-w-[54px]">
+            <span className="text-[10px] leading-tight mt-1 tracking-tight whitespace-nowrap truncate max-w-full">
               {t('more')}
             </span>
           </button>
