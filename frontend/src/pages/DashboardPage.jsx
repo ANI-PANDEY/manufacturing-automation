@@ -116,7 +116,7 @@ const DashboardPage = ({
                 {t('oldDataEntryBadge')}
               </span>
             </div>
-            <p className="text-xs text-slate-300 mt-0.5">
+            <p className="hidden sm:block text-xs text-slate-300 mt-0.5">
               Import customers with old pending balances, warehouse opening stock, and past bills without manual re-calculation.
             </p>
           </div>
@@ -147,8 +147,8 @@ const DashboardPage = ({
         </div>
       )}
 
-      {/* KPI Stats Summary Grid (Responsive 2 cols on tablet/laptop, 4 cols on desktop) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 min-[1400px]:grid-cols-4 gap-3.5 sm:gap-4">
+      {/* KPI Stats Summary Grid (2x2 on phone/tablet, 4 cols on desktop) */}
+      <div className="grid grid-cols-2 min-[1400px]:grid-cols-4 gap-2.5 sm:gap-4">
         {/* Metric 1: Total Outstanding */}
         <div
           onClick={() => onNavigate('ledger')}

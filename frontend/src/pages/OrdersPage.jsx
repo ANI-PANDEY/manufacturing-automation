@@ -166,7 +166,7 @@ const OrdersPage = ({ onOpenOrderModal, refreshTrigger }) => {
             <ShoppingBag className="w-5 h-5 text-sky-400 shrink-0 mt-1" />
             <span>B2B Dispatch Orders &amp; Tax Invoices</span>
           </h2>
-          <p className="text-xs text-slate-300 leading-relaxed">
+          <p className="hidden sm:block text-xs text-slate-300 leading-relaxed">
             Track outward sales dispatches, view complete bill details, or delete &amp; restore stock for erroneous bills
           </p>
         </div>
