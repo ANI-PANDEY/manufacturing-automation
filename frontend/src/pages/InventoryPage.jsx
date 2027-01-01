@@ -406,9 +406,80 @@ const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
         </div>
       </div>
 
-      {/* Products Tab Table */}
+      {/* Products Tab: Mobile Cards (< 768px) + Desktop Table (>= 768px) */}
       {activeSubTab === 'products' && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl overflow-hidden">
+        <>
+          <div className="md:hidden space-y-3">
+            {filteredProducts.length === 0 ? (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 text-center text-xs text-slate-400">
+                No matching products found in inventory catalog.
+              </div>
+            ) : (
+              filteredProducts.map((p) => {
+                const isLow = p.stockQuantity <= (p.minStockLevel || 10);
+                return (
+                  <div
+                    key={p._id}
+                    className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 space-y-3 shadow-sm"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-mono text-[11px] font-black text-indigo-600 dark:text-indigo-400">
+                          {p.sku}
+                        </span>
+                        <h4 className="text-sm font-black text-slate-900 dark:text-white truncate">
+                          {p.productName}
+                        </h4>
+                        <p className="text-[11px] text-slate-500">{p.category} • {p.unit}</p>
+                      </div>
+                      <span
+                        className={`text-[10px] font-black px-2.5 py-1 rounded-full border shrink-0 ${
+                          isLow
+                            ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                            : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                        }`}
+                      >
+                        {isLow ? 'LOW STOCK' : 'OPTIMAL'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 bg-slate-50 dark:bg-slate-950/60 rounded-2xl p-2.5 text-center text-xs">
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">Stock</span>
+                        <span className="font-mono font-black text-slate-900 dark:text-white">{p.stockQuantity}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">Rate</span>
+                        <span className="font-mono font-bold text-slate-700 dark:text-slate-200">{formatCurrency(p.unitPrice)}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-emerald-500 block">Value</span>
+                        <span className="font-mono font-black text-emerald-600 dark:text-emerald-400">{formatCurrency(p.stockQuantity * p.unitPrice)}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleOpenRestockForItem(p, 'product')}
+                        className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold rounded-xl"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Restock</span>
+                      </button>
+                      <button
+                        onClick={() => handleDeleteItem(p._id, 'product', p.productName)}
+                        className="min-h-[42px] px-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 text-rose-500 border border-rose-200 dark:border-rose-800/40"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="hidden md:block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl overflow-hidden">
           <div className="overflow-x-auto custom-scrollbar">
             <table className="w-full min-w-[850px] text-left border-collapse text-xs">
               <thead>
@@ -525,11 +596,73 @@ const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
             </table>
           </div>
         </div>
+        </>
       )}
 
-      {/* Raw Materials Tab Table */}
+      {/* Raw Materials Tab: Mobile Cards (< 768px) + Desktop Table (>= 768px) */}
       {activeSubTab === 'raw' && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl overflow-hidden">
+        <>
+          <div className="md:hidden space-y-3">
+            {filteredRawMaterials.length === 0 ? (
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 text-center text-xs text-slate-400">
+                No matching raw material batches found.
+              </div>
+            ) : (
+              filteredRawMaterials.map((rm) => (
+                <div
+                  key={rm._id}
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 space-y-3 shadow-sm"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-mono text-[11px] font-black text-purple-600 dark:text-purple-400">
+                        {rm.batchNumber}
+                      </span>
+                      <h4 className="text-sm font-black text-slate-900 dark:text-white truncate">
+                        {rm.materialName}
+                      </h4>
+                      <p className="text-[11px] text-slate-500">
+                        {rm.vendor?.name || 'N/A'} • {rm.unit}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 bg-slate-50 dark:bg-slate-950/60 rounded-2xl p-2.5 text-center text-xs">
+                    <div>
+                      <span className="text-[10px] text-slate-400 block">Stock</span>
+                      <span className="font-mono font-black text-slate-900 dark:text-white">{rm.quantityInStock}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 block">Rate</span>
+                      <span className="font-mono font-bold text-slate-700 dark:text-slate-200">{formatCurrency(rm.unitPrice)}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-purple-500 block">Value</span>
+                      <span className="font-mono font-black text-purple-600 dark:text-purple-400">{formatCurrency(rm.quantityInStock * rm.unitPrice)}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => handleOpenRestockForItem(rm, 'raw')}
+                      className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 bg-purple-600 hover:bg-purple-500 text-white text-xs font-extrabold rounded-xl"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Restock</span>
+                    </button>
+                    <button
+                      onClick={() => handleDeleteItem(rm._id, 'raw', rm.materialName)}
+                      className="min-h-[42px] px-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 text-rose-500 border border-rose-200 dark:border-rose-800/40"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="hidden md:block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl overflow-hidden">
           <div className="overflow-x-auto custom-scrollbar">
             <table className="w-full min-w-[850px] text-left border-collapse text-xs">
               <thead>
@@ -618,6 +751,7 @@ const InventoryPage = ({ onOpenInwardModal, refreshTrigger }) => {
             </table>
           </div>
         </div>
+        </>
       )}
 
       {/* Global Restock Modal */}

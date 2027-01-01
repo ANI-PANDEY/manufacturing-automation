@@ -458,7 +458,118 @@ const PartyLedger = ({ parties = [], selectedPartyId: initialPartyId = '', onOpe
               </span>
             </div>
 
-            <div className="overflow-x-auto custom-scrollbar">
+            {/* Mobile Card View (< 768px) */}
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredEvents.length === 0 ? (
+                <div className="text-center py-10 text-xs text-slate-400">
+                  {t('noTransactionsFound')}
+                </div>
+              ) : (
+                filteredEvents
+                  .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                  .map((row, idx) => {
+                    const isOpening = row.type === 'OPENING_BALANCE';
+                    const isDispatch = row.type === 'DISPATCH';
+                    const isPayment = !isOpening && (row.type === 'PAYMENT' || row.credit > 0 || row.refNo?.startsWith('RCP-') || row.refNo?.startsWith('TX-'));
+                    const isHistoricalOrInvoice = isDispatch || row.debit > 0 || row.refNo?.startsWith('HB-') || row.refNo?.startsWith('BILL-') || row.refNo?.startsWith('HIST-');
+
+                    return (
+                      <div key={idx} className="p-4 space-y-2.5 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-mono font-black text-slate-900 dark:text-white block truncate">
+                              {row.refNo}
+                            </span>
+                            <span className="text-[11px] font-mono text-slate-500">
+                              {new Date(row.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[10px] font-black px-2.5 py-0.5 rounded-full border shrink-0 ${
+                              isOpening
+                                ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-300 dark:border-sky-700/60'
+                                : isDispatch
+                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-700/60'
+                                : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700/60'
+                            }`}
+                          >
+                            {isOpening ? 'OPENING' : isDispatch ? 'DISPATCH' : 'PAYMENT'}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 bg-slate-50 dark:bg-slate-950/60 rounded-2xl p-2.5 text-center">
+                          <div>
+                            <span className="text-[10px] text-amber-500 block">Debit</span>
+                            <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
+                              {row.debit > 0 ? formatCurrency(row.debit) : '-'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-emerald-500 block">Credit</span>
+                            <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                              {row.credit > 0 ? formatCurrency(row.credit) : '-'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 block">Balance</span>
+                            <span className="font-mono font-black text-slate-900 dark:text-white">
+                              {formatCurrency(row.remainingBalance)}
+                            </span>
+                          </div>
+                        </div>
+
+                        {row.notes && (
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{row.notes}</p>
+                        )}
+
+                        {(isHistoricalOrInvoice || isPayment) && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {isHistoricalOrInvoice && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenInvoice(row)}
+                                  className="min-h-[38px] px-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 text-[11px] font-bold inline-flex items-center gap-1"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                  <span>{t('viewInvoice')}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditBill(row)}
+                                  className="min-h-[38px] px-3 rounded-xl bg-amber-500 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                  <span>{t('edit')}</span>
+                                </button>
+                              </>
+                            )}
+                            {isPayment && (
+                              <button
+                                type="button"
+                                onClick={() => handleEditPayment(row)}
+                                className="min-h-[38px] px-3 rounded-xl bg-emerald-600 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>{t('edit')}</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRow(row)}
+                              className="min-h-[38px] px-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto custom-scrollbar">
               <table className="w-full min-w-[650px] text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-extrabold border-b border-slate-200 dark:border-slate-800">

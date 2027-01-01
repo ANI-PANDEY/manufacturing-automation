@@ -154,7 +154,7 @@ const AiCopilotWidget = ({
       className={`fixed z-50 ${
         minimized
           ? 'bottom-20 md:bottom-5 right-4 md:right-5 w-72 rounded-2xl'
-          : 'inset-x-0 bottom-0 h-[85vh] md:inset-x-auto md:bottom-5 md:right-5 md:w-[380px] md:h-[580px] rounded-t-3xl md:rounded-3xl'
+          : 'inset-x-0 bottom-0 h-[88dvh] max-h-[88dvh] md:inset-x-auto md:bottom-5 md:right-5 md:w-[380px] md:h-[580px] rounded-t-3xl md:rounded-3xl'
       } bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden animate-fadeIn`}
     >
       {/* Header */}

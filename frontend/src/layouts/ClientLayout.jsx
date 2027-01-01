@@ -297,6 +297,7 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
           setAiInitialQuery(q);
           setIsAiOpen(true);
         }}
+        onOpenAiCopilot={() => setIsAiOpen(true)}
       />
 
       <div className="flex flex-1 overflow-hidden w-full">
@@ -444,6 +445,7 @@ const ClientLayout = ({ darkMode, toggleTheme }) => {
         onOpenPaymentModal={handleOpenPaymentModal}
         onOpenOrderModal={() => setIsOrderModalOpen(true)}
         onOpenInwardModal={() => setIsInwardModalOpen(true)}
+        onOpenAiCopilot={() => setIsAiOpen(true)}
         pendingApprovalsCount={pendingApprovalsCount}
       />
 

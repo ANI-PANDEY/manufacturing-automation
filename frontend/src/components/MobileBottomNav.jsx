@@ -18,6 +18,7 @@ import {
   Database,
   ShieldCheck,
   ClipboardCheck,
+  Sparkles,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { usePermissions } from '../hooks/usePermissions';
@@ -28,6 +29,7 @@ const MobileBottomNav = ({
   onOpenPaymentModal,
   onOpenOrderModal,
   onOpenInwardModal,
+  onOpenAiCopilot,
   pendingApprovalsCount = 0,
 }) => {
   const { t } = useLanguage();
@@ -194,6 +196,7 @@ const MobileBottomNav = ({
               { id: 'damaged', label: t('damagedProducts'), icon: AlertOctagon, color: 'text-rose-500', perms: ['can_manage_shipments', 'can_edit_stock'] },
               { id: 'qc', label: t('qcPass') || 'QC Pass', icon: ClipboardCheck, color: 'text-emerald-500', perms: ['can_manage_shipments', 'can_edit_stock'] },
               { id: 'approvals', label: t('approvalsInbox'), icon: ShieldCheck, color: 'text-amber-500', ownerOnly: true },
+              { id: 'ai-copilot', label: t('sahajoAiCopilot') || 'Sahajo AI Copilot', icon: Sparkles, color: 'text-indigo-500', perms: [], isAiAction: true },
               { id: 'migration', label: t('oldDataMigration'), icon: Database, color: 'text-emerald-500', perms: ['can_edit_stock', 'can_view_reports'] },
             ]
               .filter((mod) => (mod.ownerOnly ? isOwnerOrAdmin : hasAnyPermission(mod.perms)))
@@ -206,6 +209,10 @@ const MobileBottomNav = ({
                   type="button"
                   onClick={() => {
                     setMoreMenuOpen(false);
+                    if (mod.isAiAction && onOpenAiCopilot) {
+                      onOpenAiCopilot();
+                      return;
+                    }
                     setActiveTab(mod.id);
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}

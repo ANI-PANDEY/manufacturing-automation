@@ -56,6 +56,7 @@ const Navbar = ({
   toggleSidebar,
   pendingApprovalsCount = 0,
   onOpenAiSearch,
+  onOpenAiCopilot,
 }) => {
   const { lang, setLang, t } = useLanguage();
   const { user, logout } = useAuth();
@@ -271,6 +272,19 @@ const Navbar = ({
                       {pendingApprovalsCount}
                     </span>
                   )}
+                </button>
+              )}
+
+              {/* Mobile Sahajo AI Quick Button (< lg) */}
+              {onOpenAiCopilot && (
+                <button
+                  type="button"
+                  onClick={onOpenAiCopilot}
+                  className="lg:hidden h-9 w-9 inline-flex items-center justify-center rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-600 dark:text-indigo-300 transition cursor-pointer shrink-0"
+                  title="Open Sahajo AI Copilot"
+                  aria-label="Open Sahajo AI Copilot"
+                >
+                  <Sparkles className="w-4 h-4" />
                 </button>
               )}
 
